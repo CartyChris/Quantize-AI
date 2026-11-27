@@ -1,0 +1,10 @@
+.build/
+dist/
+.DS_Store
+__pycache__/
+*.pyc
+Resources/bin/
+Resources/Scenes.metallib
+Resources/scenes/
+Resources/AppIcon.icns
+.swiftpm/

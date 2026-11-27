@@ -1,0 +1,19 @@
+[    8s] AI: Memory plan: About 7 GB of 20 GB available.
+[    8s] == Claude Code is writing 24 held-out exam problems
+[   76s]    Teacher wrote 23 exercises; 22 passed validation (reference passes its tests, an empty stub fails them).
+[  145s]    Teacher wrote 9 exercises; 8 passed validation (reference passes its tests, an empty stub fails them).
+[  145s] == Exam before training (60 held-out problems)
+[  290s] EXAM Before: 3/60 = 5.0%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 3/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[  290s] AI: Starting point: 3 of 60 exam problems solved (5%).
+[  290s] == Round 1 of 3 · Claude Code is writing 32 exercises
+[  385s]    Teacher wrote 22 exercises; 20 passed validation (reference passes its tests, an empty stub fails them).
+[  464s]    Teacher wrote 15 exercises; 12 passed validation (reference passes its tests, an empty stub fails them).
+[  464s] == Round 1 · the student attempts 32 exercises
+[  901s] == Round 1 · Claude Code solves the 32 exercises the student missed
+[  941s] AI: Round 1: the student got 0% of its attempts right and solved 0 of 32 exercises itself; the teacher solved 32 more; 0 stayed unsolved.
+[  941s] == Round 1 · fine-tuning on 32 verified answers
+[  941s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 1002s] == Round 1 · exam after fine-tuning
+[ 1216s] EXAM Round 1: 0/60 = 0.0%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 0/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[ 1216s] == Round 1 · preference training on 32 right-vs-wrong pairs
+[ 1216s]    $ python <project>/Resources/qai_prefs.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b

@@ -1,0 +1,326 @@
+[
+ {
+  "id": "E01",
+  "tier": 1,
+  "skill": "strings",
+  "entry": "alternate_caps",
+  "prompt": "Write a Python function `def alternate_caps(s: str) -> str` that returns s with its letters alternating upper/lower case: the 1st, 3rd, 5th... LETTER becomes uppercase and the 2nd, 4th... letter lowercase. Only letters are counted; spaces, digits and punctuation are copied unchanged and do not advance the alternation. Empty string returns empty string.",
+  "tests": "assert alternate_caps(\"hello world\") == \"HeLlO wOrLd\"\nassert alternate_caps(\"\") == \"\"\nassert alternate_caps(\"123\") == \"123\"\nassert alternate_caps(\"ABCD\") == \"AbCd\"\nassert alternate_caps(\"a-b-c\") == \"A-b-C\"\n",
+  "reference": "def alternate_caps(s: str) -> str:\n    out = []\n    i = 0\n    for ch in s:\n        if ch.isalpha():\n            out.append(ch.upper() if i % 2 == 0 else ch.lower())\n            i += 1\n        else:\n            out.append(ch)\n    return \"\".join(out)\n"
+ },
+ {
+  "id": "E02",
+  "tier": 1,
+  "skill": "strings",
+  "entry": "compress_runs",
+  "prompt": "Write a Python function `def compress_runs(s: str) -> str` that compresses runs of the same character: each maximal run is written as the character followed by the run length, but the length is omitted when the run has length 1. Case matters ('a' and 'A' are different). Spaces are characters like any other. Empty input returns ''. Example: 'aaabcc' -> 'a3bc2'.",
+  "tests": "assert compress_runs(\"aaabcc\") == \"a3bc2\"\nassert compress_runs(\"\") == \"\"\nassert compress_runs(\"abc\") == \"abc\"\nassert compress_runs(\"z\" * 12) == \"z12\"\nassert compress_runs(\"aAaa\") == \"aAa2\"\nassert compress_runs(\"  x\") == \" 2x\"\n",
+  "reference": "def compress_runs(s: str) -> str:\n    out = []\n    i = 0\n    while i < len(s):\n        j = i\n        while j < len(s) and s[j] == s[i]:\n            j += 1\n        n = j - i\n        out.append(s[i] + (str(n) if n > 1 else \"\"))\n        i = j\n    return \"\".join(out)\n"
+ },
+ {
+  "id": "E03",
+  "tier": 1,
+  "skill": "lists",
+  "entry": "second_largest_distinct",
+  "prompt": "Write a Python function `def second_largest_distinct(nums: list[int]) -> int | None` that returns the second largest DISTINCT value in nums. Duplicates count once. If there are fewer than two distinct values (including an empty list), return None. Negative numbers are allowed.",
+  "tests": "assert second_largest_distinct([3, 1, 4, 4, 5]) == 4\nassert second_largest_distinct([7, 7, 7]) is None\nassert second_largest_distinct([]) is None\nassert second_largest_distinct([-2, -5, -1]) == -2\nassert second_largest_distinct([10, 9]) == 9\nassert second_largest_distinct([5, 5, 4, 4]) == 4\n",
+  "reference": "def second_largest_distinct(nums):\n    vals = sorted(set(nums), reverse=True)\n    return vals[1] if len(vals) >= 2 else None\n"
+ },
+ {
+  "id": "E04",
+  "tier": 1,
+  "skill": "dicts",
+  "entry": "invert_grouped",
+  "prompt": "Write a Python function `def invert_grouped(d: dict) -> dict` that inverts a dictionary whose values may repeat: the result maps each distinct value of d to a SORTED list of all keys of d that had that value. The input must not be modified. An empty dict returns an empty dict.",
+  "tests": "assert invert_grouped({\"a\": 1, \"b\": 2, \"c\": 1}) == {1: [\"a\", \"c\"], 2: [\"b\"]}\nassert invert_grouped({}) == {}\nassert invert_grouped({\"z\": \"x\", \"y\": \"x\"}) == {\"x\": [\"y\", \"z\"]}\nassert invert_grouped({3: \"odd\", 2: \"even\", 1: \"odd\"}) == {\"odd\": [1, 3], \"even\": [2]}\nd = {\"a\": 1}\nassert invert_grouped(d) == {1: [\"a\"]} and d == {\"a\": 1}\n",
+  "reference": "def invert_grouped(d):\n    out = {}\n    for k, v in d.items():\n        out.setdefault(v, []).append(k)\n    for v in out:\n        out[v].sort()\n    return out\n"
+ },
+ {
+  "id": "E05",
+  "tier": 1,
+  "skill": "math",
+  "entry": "digit_sum_steps",
+  "prompt": "Write a Python function `def digit_sum_steps(n: int) -> int` that, for a non-negative integer n, counts how many times n must be replaced by the sum of its decimal digits until it becomes a single digit (0-9). A number that is already a single digit needs 0 steps. Example: 99 -> 18 -> 9 is 2 steps.",
+  "tests": "assert digit_sum_steps(0) == 0\nassert digit_sum_steps(9) == 0\nassert digit_sum_steps(10) == 1\nassert digit_sum_steps(99) == 2\nassert digit_sum_steps(12345) == 2\nassert digit_sum_steps(19) == 2\nassert digit_sum_steps(999999999999) == 2\n",
+  "reference": "def digit_sum_steps(n: int) -> int:\n    steps = 0\n    while n >= 10:\n        n = sum(int(c) for c in str(n))\n        steps += 1\n    return steps\n"
+ },
+ {
+  "id": "E06",
+  "tier": 1,
+  "skill": "strings",
+  "entry": "is_isogram_phrase",
+  "prompt": "Write a Python function `def is_isogram_phrase(s: str) -> bool` that returns True if no letter appears more than once in s, comparing case-insensitively. Non-letter characters (spaces, hyphens, digits, punctuation) are ignored and may repeat freely. The empty string returns True. Must return a real bool.",
+  "tests": "assert is_isogram_phrase(\"Dermatoglyphics\") is True\nassert is_isogram_phrase(\"six-year-old\") is True\nassert is_isogram_phrase(\"Alphabet\") is False\nassert is_isogram_phrase(\"\") is True\nassert is_isogram_phrase(\"ab Ba\") is False\nassert is_isogram_phrase(\"a1 1b--\") is True\n",
+  "reference": "def is_isogram_phrase(s: str) -> bool:\n    letters = [c.lower() for c in s if c.isalpha()]\n    return len(letters) == len(set(letters))\n"
+ },
+ {
+  "id": "E07",
+  "tier": 1,
+  "skill": "lists",
+  "entry": "rotate_left",
+  "prompt": "Write a Python function `def rotate_left(xs: list, k: int) -> list` that returns a NEW list equal to xs rotated left by k positions. k may be larger than len(xs) (wrap around) or negative (a negative k rotates right). An empty list returns []. Do not modify xs.",
+  "tests": "assert rotate_left([1, 2, 3, 4, 5], 2) == [3, 4, 5, 1, 2]\nassert rotate_left([1, 2, 3, 4, 5], 7) == [3, 4, 5, 1, 2]\nassert rotate_left([1, 2, 3, 4, 5], -1) == [5, 1, 2, 3, 4]\nassert rotate_left([], 3) == []\nassert rotate_left([1], 100) == [1]\nxs = [1, 2, 3]\nassert rotate_left(xs, 1) == [2, 3, 1] and xs == [1, 2, 3]\n",
+  "reference": "def rotate_left(xs, k):\n    if not xs:\n        return []\n    k %= len(xs)\n    return xs[k:] + xs[:k]\n"
+ },
+ {
+  "id": "E08",
+  "tier": 1,
+  "skill": "math",
+  "entry": "collatz_peak",
+  "prompt": "Write a Python function `def collatz_peak(n: int) -> int` that returns the largest value reached by the sequence that starts at n and repeatedly applies: if even, halve it; if odd, replace with 3*n+1; stopping when it reaches 1. The start value counts, so collatz_peak(1) == 1. Raise ValueError if n < 1.",
+  "tests": "assert collatz_peak(1) == 1\nassert collatz_peak(3) == 16\nassert collatz_peak(7) == 52\nassert collatz_peak(6) == 16\nassert collatz_peak(27) == 9232\ntry:\n    collatz_peak(0)\n    raise AssertionError(\"expected ValueError\")\nexcept ValueError:\n    pass\n",
+  "reference": "def collatz_peak(n: int) -> int:\n    if n < 1:\n        raise ValueError(\"n must be >= 1\")\n    peak = n\n    while n != 1:\n        n = n // 2 if n % 2 == 0 else 3 * n + 1\n        peak = max(peak, n)\n    return peak\n"
+ },
+ {
+  "id": "E09",
+  "tier": 1,
+  "skill": "dicts",
+  "entry": "length_histogram",
+  "prompt": "Write a Python function `def length_histogram(text: str) -> dict[int, int]` that splits text on whitespace, strips ASCII punctuation (string.punctuation) from both ends of each word, ignores words that become empty, and returns a dict mapping word length to how many words have that length. Inner punctuation (like the apostrophe in \"don't\") is kept and counted. Empty text returns {}.",
+  "tests": "assert length_histogram(\"The cat sat.\") == {3: 3}\nassert length_histogram(\"Hi, there! ...\") == {2: 1, 5: 1}\nassert length_histogram(\"\") == {}\nassert length_histogram(\"a bb ccc bb\") == {1: 1, 2: 2, 3: 1}\nassert length_histogram(\"don't stop\") == {5: 1, 4: 1}\nassert length_histogram(\"  -- !! \") == {}\n",
+  "reference": "import string\n\ndef length_histogram(text: str) -> dict:\n    out = {}\n    for w in text.split():\n        w = w.strip(string.punctuation)\n        if w:\n            out[len(w)] = out.get(len(w), 0) + 1\n    return out\n"
+ },
+ {
+  "id": "E10",
+  "tier": 1,
+  "skill": "strings",
+  "entry": "mask_digits",
+  "prompt": "Write a Python function `def mask_digits(s: str, keep: int = 4) -> str` that replaces every digit character in s with '#' except the last `keep` digits (counting digits only, from the end of the string), which are left as they are. Non-digit characters are never changed. keep is >= 0; keep=0 masks every digit. If s has keep or fewer digits nothing is masked.",
+  "tests": "assert mask_digits(\"1234-5678-9012\") == \"####-####-9012\"\nassert mask_digits(\"12\") == \"12\"\nassert mask_digits(\"abc\") == \"abc\"\nassert mask_digits(\"555 1234\", 0) == \"### ####\"\nassert mask_digits(\"a1b2c3\", 1) == \"a#b#c3\"\nassert mask_digits(\"\", 3) == \"\"\n",
+  "reference": "def mask_digits(s: str, keep: int = 4) -> str:\n    total = sum(c.isdigit() for c in s)\n    out = []\n    seen = 0\n    for c in s:\n        if c.isdigit():\n            seen += 1\n            out.append(c if seen > total - keep else \"#\")\n        else:\n            out.append(c)\n    return \"\".join(out)\n"
+ },
+ {
+  "id": "E11",
+  "tier": 1,
+  "skill": "lists",
+  "entry": "chunk_sums",
+  "prompt": "Write a Python function `def chunk_sums(xs: list[int], size: int) -> list[int]` that splits xs into consecutive chunks of `size` elements (the last chunk may be shorter) and returns the list of each chunk's sum. An empty list returns []. Raise ValueError if size <= 0.",
+  "tests": "assert chunk_sums([1, 2, 3, 4, 5], 2) == [3, 7, 5]\nassert chunk_sums([], 3) == []\nassert chunk_sums([4], 1) == [4]\nassert chunk_sums([1, 1, 1], 5) == [3]\nassert chunk_sums([-1, 1, -2, 2], 2) == [0, 0]\ntry:\n    chunk_sums([1, 2], 0)\n    raise AssertionError(\"expected ValueError\")\nexcept ValueError:\n    pass\n",
+  "reference": "def chunk_sums(xs, size):\n    if size <= 0:\n        raise ValueError(\"size must be positive\")\n    return [sum(xs[i:i + size]) for i in range(0, len(xs), size)]\n"
+ },
+ {
+  "id": "E12",
+  "tier": 1,
+  "skill": "math",
+  "entry": "is_harshad",
+  "prompt": "Write a Python function `def is_harshad(n: int) -> bool` that returns True if n is a positive integer divisible by the sum of its decimal digits, otherwise False. Zero and negative numbers return False. Must return a real bool.",
+  "tests": "assert is_harshad(18) is True\nassert is_harshad(19) is False\nassert is_harshad(1) is True\nassert is_harshad(0) is False\nassert is_harshad(-18) is False\nassert is_harshad(1729) is True\nassert is_harshad(11) is False\n",
+  "reference": "def is_harshad(n: int) -> bool:\n    if n <= 0:\n        return False\n    return n % sum(int(c) for c in str(n)) == 0\n"
+ },
+ {
+  "id": "E13",
+  "tier": 2,
+  "skill": "parsing",
+  "entry": "parse_duration",
+  "prompt": "Write a Python function `def parse_duration(s: str) -> int` that parses a duration like '1h30m15s' and returns the total number of seconds. The string has up to three parts, each a non-negative integer followed by a lowercase unit letter: h (hours), m (minutes), s (seconds). Each part is optional but they must appear in the order h, m, s, each at most once, and at least one part must be present. Whitespace is allowed before, between and after parts. Anything else (empty string, wrong order, repeated unit, missing unit, other characters) raises ValueError.",
+  "tests": "assert parse_duration(\"1h30m15s\") == 5415\nassert parse_duration(\"90s\") == 90\nassert parse_duration(\"2h\") == 7200\nassert parse_duration(\"1h 5s\") == 3605\nassert parse_duration(\" 45m \") == 2700\nassert parse_duration(\"0s\") == 0\nfor bad in [\"\", \"abc\", \"5s1h\", \"10\", \"1h1h\", \"3x\"]:\n    try:\n        parse_duration(bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"accepted \" + repr(bad))\n",
+  "reference": "import re\n\ndef parse_duration(s: str) -> int:\n    m = re.fullmatch(r\"\\s*(?:(\\d+)\\s*h)?\\s*(?:(\\d+)\\s*m)?\\s*(?:(\\d+)\\s*s)?\\s*\", s)\n    if not m or all(g is None for g in m.groups()):\n        raise ValueError(\"bad duration: %r\" % (s,))\n    h, mi, se = (int(g) if g else 0 for g in m.groups())\n    return h * 3600 + mi * 60 + se\n"
+ },
+ {
+  "id": "E14",
+  "tier": 2,
+  "skill": "regex",
+  "entry": "extract_hashtags",
+  "prompt": "Write a Python function `def extract_hashtags(text: str) -> list[str]` that returns the hashtags in text. A hashtag is a '#' that is NOT immediately preceded by a letter, digit, underscore or another '#', followed by an ASCII letter and then any number of ASCII letters, digits or underscores (the tag ends at the first other character). Return the tag names without '#', lowercased, with duplicates removed, in order of first appearance. A lone '#' or '#' followed by a digit is not a hashtag.",
+  "tests": "assert extract_hashtags(\"#Hello world #hello #2fast #go_now!\") == [\"hello\", \"go_now\"]\nassert extract_hashtags(\"\") == []\nassert extract_hashtags(\"a#b c##d #\") == []\nassert extract_hashtags(\"(#Python3, #AI)\") == [\"python3\", \"ai\"]\nassert extract_hashtags(\"#a#b\") == [\"a\"]\nassert extract_hashtags(\"x #Zed. #zed #Yak\") == [\"zed\", \"yak\"]\n",
+  "reference": "import re\n\ndef extract_hashtags(text: str) -> list:\n    seen = []\n    for tag in re.findall(r\"(?<![A-Za-z0-9_#])#([A-Za-z][A-Za-z0-9_]*)\", text):\n        t = tag.lower()\n        if t not in seen:\n            seen.append(t)\n    return seen\n"
+ },
+ {
+  "id": "E15",
+  "tier": 2,
+  "skill": "dates",
+  "entry": "weekday_count",
+  "prompt": "Write a Python function `def weekday_count(start: str, end: str, weekday: int) -> int` that counts how many calendar dates from start to end INCLUSIVE fall on the given weekday, where start and end are ISO dates 'YYYY-MM-DD' and weekday uses Python's convention (0 = Monday ... 6 = Sunday). If start is after end, return 0. Use only the standard library.",
+  "tests": "assert weekday_count(\"2024-01-01\", \"2024-01-31\", 0) == 5\nassert weekday_count(\"2024-01-01\", \"2024-01-31\", 6) == 4\nassert weekday_count(\"2024-02-01\", \"2024-02-29\", 3) == 5\nassert weekday_count(\"2024-03-10\", \"2024-03-01\", 2) == 0\nassert weekday_count(\"2023-12-25\", \"2023-12-25\", 0) == 1\nassert weekday_count(\"2023-12-25\", \"2023-12-25\", 1) == 0\nassert weekday_count(\"2000-01-01\", \"2000-12-31\", 5) == 53\n",
+  "reference": "from datetime import date, timedelta\n\ndef weekday_count(start: str, end: str, weekday: int) -> int:\n    a = date.fromisoformat(start)\n    b = date.fromisoformat(end)\n    if a > b:\n        return 0\n    first = a + timedelta(days=(weekday - a.weekday()) % 7)\n    if first > b:\n        return 0\n    return (b - first).days // 7 + 1\n"
+ },
+ {
+  "id": "E16",
+  "tier": 2,
+  "skill": "matrices",
+  "entry": "antidiagonal_sums",
+  "prompt": "Write a Python function `def antidiagonal_sums(m: list[list[int]]) -> list[int]` that, for a rectangular matrix m (all rows the same length), returns the sums of its anti-diagonals: element k of the result is the sum of all m[i][j] with i + j == k, for k from 0 to rows + cols - 2. An empty matrix (or one with empty rows) returns [].",
+  "tests": "assert antidiagonal_sums([[1, 2], [3, 4]]) == [1, 5, 4]\nassert antidiagonal_sums([]) == []\nassert antidiagonal_sums([[5]]) == [5]\nassert antidiagonal_sums([[1, 2, 3]]) == [1, 2, 3]\nassert antidiagonal_sums([[1], [2], [3]]) == [1, 2, 3]\nassert antidiagonal_sums([[1, 2, 3], [4, 5, 6]]) == [1, 6, 8, 6]\n",
+  "reference": "def antidiagonal_sums(m):\n    if not m or not m[0]:\n        return []\n    rows, cols = len(m), len(m[0])\n    out = [0] * (rows + cols - 1)\n    for i in range(rows):\n        for j in range(cols):\n            out[i + j] += m[i][j]\n    return out\n"
+ },
+ {
+  "id": "E17",
+  "tier": 2,
+  "skill": "matrices",
+  "entry": "rotate_grid",
+  "prompt": "Write a Python function `def rotate_grid(grid: list[str]) -> list[str]` that rotates a character grid 90 degrees CLOCKWISE. The grid is a list of equal-length strings (rows); return the rotated grid in the same format. An empty list returns []. Example: ['ab', 'cd'] -> ['ca', 'db'].",
+  "tests": "assert rotate_grid([\"ab\", \"cd\"]) == [\"ca\", \"db\"]\nassert rotate_grid([\"abc\"]) == [\"a\", \"b\", \"c\"]\nassert rotate_grid([\"a\", \"b\", \"c\"]) == [\"cba\"]\nassert rotate_grid([]) == []\nassert rotate_grid([\"ab\", \"cd\", \"ef\"]) == [\"eca\", \"fdb\"]\ng = [\"#..\", \".#.\", \"..x\"]\nassert rotate_grid(rotate_grid(rotate_grid(rotate_grid(g)))) == g\n",
+  "reference": "def rotate_grid(grid):\n    if not grid:\n        return []\n    rows, cols = len(grid), len(grid[0])\n    return [\"\".join(grid[r][c] for r in range(rows - 1, -1, -1)) for c in range(cols)]\n"
+ },
+ {
+  "id": "E18",
+  "tier": 2,
+  "skill": "algorithms",
+  "entry": "covered_length",
+  "prompt": "Write a Python function `def covered_length(intervals: list[tuple[int, int]]) -> int` that returns the total length of the union of half-open integer intervals [a, b). Intervals may overlap, touch, or come in any order; intervals with b <= a are empty and ignored. An empty input returns 0.",
+  "tests": "assert covered_length([(1, 3), (2, 5), (7, 8)]) == 5\nassert covered_length([]) == 0\nassert covered_length([(5, 5), (6, 2)]) == 0\nassert covered_length([(0, 10), (2, 3)]) == 10\nassert covered_length([(1, 2), (2, 3)]) == 2\nassert covered_length([(-5, -1), (-3, 4)]) == 9\nassert covered_length([(10, 20), (0, 1), (15, 30)]) == 21\n",
+  "reference": "def covered_length(intervals):\n    iv = sorted((a, b) for a, b in intervals if b > a)\n    total = 0\n    cur_s = cur_e = None\n    for a, b in iv:\n        if cur_e is None or a > cur_e:\n            if cur_e is not None:\n                total += cur_e - cur_s\n            cur_s, cur_e = a, b\n        else:\n            cur_e = max(cur_e, b)\n    if cur_e is not None:\n        total += cur_e - cur_s\n    return total\n"
+ },
+ {
+  "id": "E19",
+  "tier": 2,
+  "skill": "classes",
+  "entry": "BoundedStack",
+  "prompt": "Write a Python class `class BoundedStack` with constructor `__init__(self, capacity: int)` and methods `push(self, x) -> None`, `pop(self)`, `peek(self)`, `__len__(self) -> int` and `to_list(self) -> list`. It is a stack holding at most `capacity` items: pushing onto a full stack silently discards the OLDEST (bottom) item. pop() removes and returns the top item, peek() returns it without removing; both raise IndexError on an empty stack. to_list() returns the items bottom-to-top as a new list. The constructor raises ValueError if capacity < 1.",
+  "tests": "s = BoundedStack(3)\nfor i in range(5):\n    s.push(i)\nassert s.to_list() == [2, 3, 4]\nassert len(s) == 3\nassert s.pop() == 4\nassert s.peek() == 3 and len(s) == 2\ns.pop(); s.pop()\nassert len(s) == 0\nfor op in (s.pop, s.peek):\n    try:\n        op()\n        raise AssertionError(\"expected IndexError\")\n    except IndexError:\n        pass\ntry:\n    BoundedStack(0)\n    raise AssertionError(\"expected ValueError\")\nexcept ValueError:\n    pass\n",
+  "reference": "from collections import deque\n\nclass BoundedStack:\n    def __init__(self, capacity: int):\n        if capacity < 1:\n            raise ValueError(\"capacity must be >= 1\")\n        self._d = deque(maxlen=capacity)\n\n    def push(self, x):\n        self._d.append(x)\n\n    def pop(self):\n        if not self._d:\n            raise IndexError(\"pop from empty stack\")\n        return self._d.pop()\n\n    def peek(self):\n        if not self._d:\n            raise IndexError(\"peek at empty stack\")\n        return self._d[-1]\n\n    def __len__(self):\n        return len(self._d)\n\n    def to_list(self):\n        return list(self._d)\n"
+ },
+ {
+  "id": "E20",
+  "tier": 2,
+  "skill": "recursion",
+  "entry": "flatten_depth",
+  "prompt": "Write a Python function `def flatten_depth(xs: list, depth: int) -> list` that flattens nested LISTS inside xs by at most `depth` levels and returns a new list. Only list objects are flattened; tuples, strings and other values are kept as single elements. depth 0 returns a shallow copy of xs. Empty nested lists disappear when they are flattened.",
+  "tests": "assert flatten_depth([1, [2, [3, [4]]]], 1) == [1, 2, [3, [4]]]\nassert flatten_depth([1, [2, [3, [4]]]], 2) == [1, 2, 3, [4]]\nassert flatten_depth([1, [2, [3, [4]]]], 10) == [1, 2, 3, 4]\nassert flatten_depth([1, [2, [3, [4]]]], 0) == [1, [2, [3, [4]]]]\nassert flatten_depth([(1, 2), [3, \"ab\"]], 5) == [(1, 2), 3, \"ab\"]\nassert flatten_depth([], 3) == []\nassert flatten_depth([[], [[]]], 1) == [[]]\n",
+  "reference": "def flatten_depth(xs, depth):\n    if depth <= 0:\n        return list(xs)\n    out = []\n    for x in xs:\n        if isinstance(x, list):\n            out.extend(flatten_depth(x, depth - 1))\n        else:\n            out.append(x)\n    return out\n"
+ },
+ {
+  "id": "E21",
+  "tier": 2,
+  "skill": "dicts",
+  "entry": "deep_merge",
+  "prompt": "Write a Python function `def deep_merge(a: dict, b: dict) -> dict` that returns a new dict combining a and b recursively: keys only in one input are copied; when a key is in both and BOTH values are dicts, they are deep-merged; otherwise b's value wins. Lists and other values are replaced, not merged. Neither input may be modified, and the result must not share nested dicts or lists with the inputs (mutating the result must not affect a or b).",
+  "tests": "assert deep_merge({\"a\": 1, \"b\": {\"x\": 1, \"y\": 2}}, {\"b\": {\"y\": 3, \"z\": 4}, \"c\": 5}) == {\"a\": 1, \"b\": {\"x\": 1, \"y\": 3, \"z\": 4}, \"c\": 5}\nassert deep_merge({\"a\": {\"x\": 1}}, {\"a\": 2}) == {\"a\": 2}\nassert deep_merge({\"a\": 2}, {\"a\": {\"x\": 1}}) == {\"a\": {\"x\": 1}}\nassert deep_merge({}, {}) == {}\nassert deep_merge({\"l\": [1, 2]}, {\"l\": [3]}) == {\"l\": [3]}\na = {\"k\": {\"v\": 1}}\nb = {\"k\": {\"w\": [2]}}\nr = deep_merge(a, b)\nr[\"k\"][\"w\"].append(99)\nr[\"k\"][\"v\"] = 0\nassert a == {\"k\": {\"v\": 1}} and b == {\"k\": {\"w\": [2]}}\n",
+  "reference": "import copy\n\ndef deep_merge(a, b):\n    out = copy.deepcopy(a)\n    for k, v in b.items():\n        if isinstance(v, dict) and isinstance(out.get(k), dict):\n            out[k] = deep_merge(out[k], v)\n        else:\n            out[k] = copy.deepcopy(v)\n    return out\n"
+ },
+ {
+  "id": "E22",
+  "tier": 2,
+  "skill": "strings",
+  "entry": "wrap_words",
+  "prompt": "Write a Python function `def wrap_words(text: str, width: int) -> list[str]` that greedily word-wraps text into lines of at most `width` characters. Words are separated by any whitespace (including newlines and repeated spaces); each output line is its words joined by single spaces. Put as many words on a line as fit. A word longer than width is never split: it goes on a line by itself. Empty or all-whitespace text returns []. width >= 1.",
+  "tests": "assert wrap_words(\"the quick brown fox jumps\", 10) == [\"the quick\", \"brown fox\", \"jumps\"]\nassert wrap_words(\"\", 5) == []\nassert wrap_words(\"   \", 5) == []\nassert wrap_words(\"a b c\", 1) == [\"a\", \"b\", \"c\"]\nassert wrap_words(\"tiny extraordinarily big\", 6) == [\"tiny\", \"extraordinarily\", \"big\"]\nassert wrap_words(\"one  two\\nthree\", 13) == [\"one two three\"]\nassert wrap_words(\"aa bb cc\", 5) == [\"aa bb\", \"cc\"]\n",
+  "reference": "def wrap_words(text, width):\n    lines = []\n    cur = \"\"\n    for w in text.split():\n        if not cur:\n            cur = w\n        elif len(cur) + 1 + len(w) <= width:\n            cur += \" \" + w\n        else:\n            lines.append(cur)\n            cur = w\n    if cur:\n        lines.append(cur)\n    return lines\n"
+ },
+ {
+  "id": "E23",
+  "tier": 2,
+  "skill": "parsing",
+  "entry": "parse_ini",
+  "prompt": "Write a Python function `def parse_ini(text: str) -> dict[str, dict[str, str]]` that parses a simple INI document. Rules: each line is stripped of surrounding whitespace; blank lines and lines starting with ';' or '#' are ignored; a line '[name]' starts section `name` (name stripped) and that section appears in the result even if it has no keys; a line containing '=' is split at the FIRST '=' into key and value, both stripped (the value may be empty or contain more '='); keys that appear before any section header go into section '' (this section is included only if it has at least one key); a section header repeated later continues the same section; a repeated key keeps the last value. Any other line, or a key line whose key is empty, raises ValueError.",
+  "tests": "text = \"top=1\\n[db]\\nhost = localhost\\nport=5432\\n; comment\\n\\n[empty]\\n[db]\\nport = 6000\\n\"\nassert parse_ini(text) == {\"\": {\"top\": \"1\"}, \"db\": {\"host\": \"localhost\", \"port\": \"6000\"}, \"empty\": {}}\nassert parse_ini(\"\") == {}\nassert parse_ini(\"[a]\\nurl = x=y\\n\") == {\"a\": {\"url\": \"x=y\"}}\nassert parse_ini(\"# c\\n[ s ]\\nk=\\n\") == {\"s\": {\"k\": \"\"}}\nfor bad in [\"[a]\\njunk line\\n\", \"=v\\n\"]:\n    try:\n        parse_ini(bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"accepted \" + repr(bad))\n",
+  "reference": "def parse_ini(text):\n    out = {}\n    cur = \"\"\n    for raw in text.splitlines():\n        line = raw.strip()\n        if not line or line[0] in \";#\":\n            continue\n        if line.startswith(\"[\") and line.endswith(\"]\"):\n            cur = line[1:-1].strip()\n            out.setdefault(cur, {})\n            continue\n        if \"=\" not in line:\n            raise ValueError(\"bad line: %r\" % (raw,))\n        k, v = line.split(\"=\", 1)\n        k = k.strip()\n        if not k:\n            raise ValueError(\"empty key: %r\" % (raw,))\n        out.setdefault(cur, {})[k] = v.strip()\n    return out\n"
+ },
+ {
+  "id": "E24",
+  "tier": 2,
+  "skill": "graphs",
+  "entry": "count_islands_wrap",
+  "prompt": "Write a Python function `def count_islands_wrap(grid: list[str]) -> int` that counts islands on a grid that WRAPS AROUND at the edges (a torus). grid is a list of equal-length strings; '#' is land and any other character is water. Two land cells are connected if they are horizontally or vertically adjacent (not diagonally), where the cell left of column 0 is the last column of the same row and the cell above row 0 is the last row of the same column (and vice versa). Return the number of connected land regions. An empty grid returns 0.",
+  "tests": "assert count_islands_wrap([\"#..#\"]) == 1\nassert count_islands_wrap([\"#.#.\"]) == 2\nassert count_islands_wrap([\"#..\", \"...\", \"..#\"]) == 2\nassert count_islands_wrap([\"#..\", \"...\", \"#..\"]) == 1\nassert count_islands_wrap([]) == 0\nassert count_islands_wrap([\"....\"]) == 0\nassert count_islands_wrap([\"#.#\", \".#.\", \"#.#\"]) == 2\n",
+  "reference": "def count_islands_wrap(grid):\n    if not grid or not grid[0]:\n        return 0\n    R, C = len(grid), len(grid[0])\n    seen = set()\n    count = 0\n    for r in range(R):\n        for c in range(C):\n            if grid[r][c] == \"#\" and (r, c) not in seen:\n                count += 1\n                stack = [(r, c)]\n                seen.add((r, c))\n                while stack:\n                    y, x = stack.pop()\n                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):\n                        ny, nx = (y + dy) % R, (x + dx) % C\n                        if grid[ny][nx] == \"#\" and (ny, nx) not in seen:\n                            seen.add((ny, nx))\n                            stack.append((ny, nx))\n    return count\n"
+ },
+ {
+  "id": "E25",
+  "tier": 3,
+  "skill": "algorithms",
+  "entry": "weighted_edit_distance",
+  "prompt": "Write a Python function `def weighted_edit_distance(a: str, b: str, ins: int = 1, dele: int = 1, sub: int = 1) -> int` that returns the minimum total cost to transform string a into string b using single-character insertions (cost ins), deletions (cost dele) and substitutions (cost sub). Keeping a character that already matches costs 0. Note a substitution may cost more than a deletion plus an insertion, in which case the cheaper combination must be used. Must run in O(len(a)*len(b)) time.",
+  "tests": "assert weighted_edit_distance(\"kitten\", \"sitting\") == 3\nassert weighted_edit_distance(\"\", \"abc\") == 3\nassert weighted_edit_distance(\"abc\", \"\", dele=2) == 6\nassert weighted_edit_distance(\"abc\", \"abd\", sub=5) == 2\nassert weighted_edit_distance(\"same\", \"same\") == 0\nassert weighted_edit_distance(\"ab\", \"ba\", sub=3) == 2\nassert weighted_edit_distance(\"flaw\", \"lawn\") == 2\nassert weighted_edit_distance(\"a\" * 300, \"b\" * 300, ins=2, dele=2, sub=3) == 900\n",
+  "reference": "def weighted_edit_distance(a, b, ins=1, dele=1, sub=1):\n    prev = [j * ins for j in range(len(b) + 1)]\n    for i in range(1, len(a) + 1):\n        cur = [i * dele] + [0] * len(b)\n        for j in range(1, len(b) + 1):\n            same = a[i - 1] == b[j - 1]\n            cur[j] = min(prev[j] + dele, cur[j - 1] + ins, prev[j - 1] + (0 if same else sub))\n        prev = cur\n    return prev[len(b)]\n"
+ },
+ {
+  "id": "E26",
+  "tier": 3,
+  "skill": "parsing",
+  "entry": "run_stack",
+  "prompt": "Write a Python function `def run_stack(program: str) -> list[int]` that interprets a tiny stack language and returns the final stack as a list, bottom first. Tokens are separated by whitespace. A token matching an optional '-' followed by digits (e.g. '42', '-3') pushes that integer. '+', '-', '*' pop b (top) then a and push a+b, a-b, a*b. 'dup' pushes a copy of the top; 'swap' exchanges the top two; 'drop' discards the top; 'over' pushes a copy of the second item from the top. An empty program returns []. Raise ValueError on stack underflow (an operation needing more items than the stack holds) or on any unknown token.",
+  "tests": "assert run_stack(\"1 2 +\") == [3]\nassert run_stack(\"5 3 -\") == [2]\nassert run_stack(\"2 dup *\") == [4]\nassert run_stack(\"1 2 swap\") == [2, 1]\nassert run_stack(\"1 2 over\") == [1, 2, 1]\nassert run_stack(\"\") == []\nassert run_stack(\"-3 4 * 10 +   1 2 3 drop\") == [-2, 1, 2]\nfor bad in [\"+\", \"1 dup dup swap foo\", \"drop\", \"1 swap\", \"1 over\", \"2 --3\"]:\n    try:\n        run_stack(bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"accepted \" + repr(bad))\n",
+  "reference": "import re\n\ndef run_stack(program):\n    st = []\n\n    def need(n):\n        if len(st) < n:\n            raise ValueError(\"stack underflow\")\n\n    for tok in program.split():\n        if re.fullmatch(r\"-?\\d+\", tok):\n            st.append(int(tok))\n        elif tok in (\"+\", \"-\", \"*\"):\n            need(2)\n            b = st.pop()\n            a = st.pop()\n            st.append(a + b if tok == \"+\" else a - b if tok == \"-\" else a * b)\n        elif tok == \"dup\":\n            need(1)\n            st.append(st[-1])\n        elif tok == \"swap\":\n            need(2)\n            st[-1], st[-2] = st[-2], st[-1]\n        elif tok == \"drop\":\n            need(1)\n            st.pop()\n        elif tok == \"over\":\n            need(2)\n            st.append(st[-2])\n        else:\n            raise ValueError(\"unknown token %r\" % (tok,))\n    return st\n"
+ },
+ {
+  "id": "E27",
+  "tier": 3,
+  "skill": "parsing",
+  "entry": "calc",
+  "prompt": "Write a Python function `def calc(expr: str) -> int` that evaluates an integer arithmetic expression WITHOUT using eval/exec/compile/ast. Supported: non-negative integer literals, binary + - * // % , unary + and -, and parentheses; spaces anywhere between tokens. Precedence and semantics match Python: unary minus/plus binds tighter than * // %, which bind tighter than + -, all binary operators are left-associative, and // and % are floor division and modulo as in Python. Division or modulo by zero raises ZeroDivisionError. Any malformed input (empty string, a single '/', unbalanced parentheses, missing operand, two numbers in a row, other characters) raises ValueError.",
+  "tests": "assert calc(\"2+3*4\") == 14\nassert calc(\"(2+3)*4\") == 20\nassert calc(\"-3+10//3\") == 0\nassert calc(\"7 % 4 * 2\") == 6\nassert calc(\"-(2+3)*2\") == -10\nassert calc(\"2*-3\") == -6\nassert calc(\"-7//2\") == -4 and calc(\"-7 % 3\") == 2\nassert calc(\"  42 \") == 42 and calc(\"2-3-4\") == -5 and calc(\"100//10//3\") == 3\ntry:\n    calc(\"1//0\")\n    raise AssertionError(\"expected ZeroDivisionError\")\nexcept ZeroDivisionError:\n    pass\nfor bad in [\"2+\", \"(1\", \"3 / 2\", \"\", \"1 2\", \"2)\", \"a+1\"]:\n    try:\n        calc(bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"accepted \" + repr(bad))\n",
+  "reference": "def calc(expr: str) -> int:\n    toks = []\n    i, s = 0, expr\n    while i < len(s):\n        c = s[i]\n        if c.isspace():\n            i += 1\n        elif c.isdigit():\n            j = i\n            while j < len(s) and s[j].isdigit():\n                j += 1\n            toks.append(int(s[i:j]))\n            i = j\n        elif s.startswith(\"//\", i):\n            toks.append(\"//\")\n            i += 2\n        elif c in \"+-*%()\":\n            toks.append(c)\n            i += 1\n        else:\n            raise ValueError(\"bad character %r\" % (c,))\n    pos = 0\n\n    def peek():\n        return toks[pos] if pos < len(toks) else None\n\n    def take():\n        nonlocal pos\n        t = peek()\n        pos += 1\n        return t\n\n    def is_op(t, ops):\n        return isinstance(t, str) and t in ops\n\n    def expr_():\n        v = term()\n        while is_op(peek(), (\"+\", \"-\")):\n            op = take()\n            r = term()\n            v = v + r if op == \"+\" else v - r\n        return v\n\n    def term():\n        v = unary()\n        while is_op(peek(), (\"*\", \"//\", \"%\")):\n            op = take()\n            r = unary()\n            if op == \"*\":\n                v *= r\n            elif op == \"//\":\n                v //= r\n            else:\n                v %= r\n        return v\n\n    def unary():\n        t = peek()\n        if is_op(t, (\"+\", \"-\")):\n            take()\n            v = unary()\n            return v if t == \"+\" else -v\n        return atom()\n\n    def atom():\n        t = take()\n        if isinstance(t, int):\n            return t\n        if t == \"(\":\n            v = expr_()\n            if take() != \")\":\n                raise ValueError(\"expected ')'\")\n            return v\n        raise ValueError(\"unexpected token %r\" % (t,))\n\n    v = expr_()\n    if pos != len(toks):\n        raise ValueError(\"trailing tokens\")\n    return v\n"
+ },
+ {
+  "id": "E28",
+  "tier": 3,
+  "skill": "graphs",
+  "entry": "cheapest_route",
+  "prompt": "Write a Python function `def cheapest_route(edges: list[tuple], start, goal) -> list` that finds a minimum-total-weight path in a DIRECTED graph. edges is a list of (u, v, w) meaning an edge u -> v with non-negative weight w; node labels are any hashable values. Return the path as a list of nodes from start to goal inclusive. If start == goal return [start] (even if start has no edges). If goal is unreachable return []. The fewest-hops path is not necessarily the cheapest.",
+  "tests": "E = [(\"A\", \"B\", 4), (\"A\", \"C\", 1), (\"C\", \"B\", 2), (\"B\", \"D\", 1), (\"C\", \"D\", 5)]\nassert cheapest_route(E, \"A\", \"D\") == [\"A\", \"C\", \"B\", \"D\"]\nassert cheapest_route(E, \"A\", \"A\") == [\"A\"]\nassert cheapest_route(E, \"D\", \"A\") == []\nassert cheapest_route(E, \"C\", \"D\") == [\"C\", \"B\", \"D\"]\nassert cheapest_route([], \"x\", \"y\") == []\nassert cheapest_route([(1, 2, 0), (2, 3, 0), (1, 3, 1)], 1, 3) == [1, 2, 3]\nchain = [(i, i + 1, 1) for i in range(2000)] + [(0, 2000, 5000)]\nassert cheapest_route(chain, 0, 2000) == list(range(2001))\n",
+  "reference": "import heapq\n\ndef cheapest_route(edges, start, goal):\n    adj = {}\n    for u, v, w in edges:\n        adj.setdefault(u, []).append((v, w))\n    dist = {start: 0}\n    prev = {}\n    pq = [(0, 0, start)]\n    counter = 1\n    done = set()\n    while pq:\n        d, _, u = heapq.heappop(pq)\n        if u in done:\n            continue\n        done.add(u)\n        if u == goal:\n            break\n        for v, w in adj.get(u, []):\n            nd = d + w\n            if v not in dist or nd < dist[v]:\n                dist[v] = nd\n                prev[v] = u\n                heapq.heappush(pq, (nd, counter, v))\n                counter += 1\n    if goal not in done:\n        return []\n    path = [goal]\n    while path[-1] != start:\n        path.append(prev[path[-1]])\n    return path[::-1]\n"
+ },
+ {
+  "id": "E29",
+  "tier": 3,
+  "skill": "graphs",
+  "entry": "topo_order",
+  "prompt": "Write a Python function `def topo_order(deps: dict[str, list[str]]) -> list[str]` that orders tasks so every task comes after all of its prerequisites. deps maps a task name to the list of task names it requires (possibly empty, possibly with duplicates). Every name that appears anywhere (as a key or inside a list) must be in the output exactly once. When several tasks are ready at the same time, always pick the alphabetically smallest one first, so the answer is unique. Raise ValueError if there is a cycle (including a task requiring itself). An empty dict returns [].",
+  "tests": "assert topo_order({\"b\": [\"a\"], \"c\": [\"a\"], \"d\": [\"b\", \"c\"]}) == [\"a\", \"b\", \"c\", \"d\"]\nassert topo_order({}) == []\nassert topo_order({\"x\": []}) == [\"x\"]\nassert topo_order({\"deploy\": [\"test\", \"build\"], \"test\": [\"build\"], \"lint\": []}) == [\"build\", \"lint\", \"test\", \"deploy\"]\nassert topo_order({\"z\": [\"y\"], \"a\": [\"y\"]}) == [\"y\", \"a\", \"z\"]\nassert topo_order({\"b\": [\"a\", \"a\"]}) == [\"a\", \"b\"]\nfor bad in [{\"a\": [\"b\"], \"b\": [\"a\"]}, {\"a\": [\"a\"]}, {\"x\": [], \"p\": [\"q\"], \"q\": [\"r\"], \"r\": [\"p\"]}]:\n    try:\n        topo_order(bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"no cycle detected in \" + repr(bad))\n",
+  "reference": "import heapq\n\ndef topo_order(deps):\n    nodes = set(deps)\n    for ps in deps.values():\n        nodes.update(ps)\n    indeg = {n: 0 for n in nodes}\n    children = {n: [] for n in nodes}\n    for t, ps in deps.items():\n        for p in set(ps):\n            indeg[t] += 1\n            children[p].append(t)\n    heap = [n for n in nodes if indeg[n] == 0]\n    heapq.heapify(heap)\n    out = []\n    while heap:\n        n = heapq.heappop(heap)\n        out.append(n)\n        for c in children[n]:\n            indeg[c] -= 1\n            if indeg[c] == 0:\n                heapq.heappush(heap, c)\n    if len(out) != len(nodes):\n        raise ValueError(\"dependency cycle\")\n    return out\n"
+ },
+ {
+  "id": "E30",
+  "tier": 3,
+  "skill": "algorithms",
+  "entry": "free_slots",
+  "prompt": "Write a Python function `def free_slots(busy: list[tuple[int, int]], day_start: int, day_end: int, min_len: int = 1) -> list[tuple[int, int]]` that returns the free gaps in a day. busy holds half-open (start, end) intervals in minutes; they may overlap, touch, be unsorted, or extend beyond the day (clip them to [day_start, day_end)). Return the maximal free intervals inside [day_start, day_end) that are at least min_len long (min_len >= 1), as (start, end) tuples sorted by start.",
+  "tests": "assert free_slots([(540, 600), (570, 630), (700, 720)], 480, 1020, 30) == [(480, 540), (630, 700), (720, 1020)]\nassert free_slots([], 0, 10) == [(0, 10)]\nassert free_slots([(0, 10)], 0, 10) == []\nassert free_slots([(-5, 3), (8, 20)], 0, 10) == [(3, 8)]\nassert free_slots([(2, 3), (5, 6)], 0, 8, 2) == [(0, 2), (3, 5), (6, 8)]\nassert free_slots([(2, 3), (5, 6)], 0, 8, 3) == []\nassert free_slots([(4, 6), (1, 2), (2, 3)], 0, 7) == [(0, 1), (3, 4), (6, 7)]\nassert free_slots([(20, 30)], 0, 10, 5) == [(0, 10)]\n",
+  "reference": "def free_slots(busy, day_start, day_end, min_len=1):\n    iv = sorted((max(s, day_start), min(e, day_end)) for s, e in busy)\n    iv = [(s, e) for s, e in iv if e > s]\n    out = []\n    cur = day_start\n    for s, e in iv:\n        if s - cur >= min_len:\n            out.append((cur, s))\n        cur = max(cur, e)\n    if day_end - cur >= min_len:\n        out.append((cur, day_end))\n    return out\n"
+ },
+ {
+  "id": "E31",
+  "tier": 3,
+  "skill": "algorithms",
+  "entry": "cheapest_strip",
+  "prompt": "Write a Python function `def cheapest_strip(n: int, tiles: dict[int, int]) -> int` that returns the minimum total cost to cover a strip of length n exactly (no overlap, no overhang) using tiles. tiles maps a tile length (positive int) to its cost (non-negative int); each tile type may be used any number of times. n == 0 costs 0. If the strip cannot be covered exactly, return -1. Must handle n up to 10_000 quickly (dynamic programming).",
+  "tests": "assert cheapest_strip(5, {1: 3, 2: 5}) == 13\nassert cheapest_strip(7, {3: 4, 5: 6}) == -1\nassert cheapest_strip(8, {3: 4, 5: 6}) == 10\nassert cheapest_strip(0, {}) == 0\nassert cheapest_strip(4, {}) == -1\nassert cheapest_strip(6, {1: 1, 3: 2, 6: 7}) == 4\nassert cheapest_strip(10, {4: 1, 6: 1, 1: 10}) == 2\nassert cheapest_strip(10000, {7: 3, 3: 1}) == 3334\n",
+  "reference": "def cheapest_strip(n, tiles):\n    INF = float(\"inf\")\n    best = [0] + [INF] * n\n    for i in range(1, n + 1):\n        for L, c in tiles.items():\n            if L <= i and best[i - L] + c < best[i]:\n                best[i] = best[i - L] + c\n    return -1 if best[n] == INF else best[n]\n"
+ },
+ {
+  "id": "E32",
+  "tier": 3,
+  "skill": "algorithms",
+  "entry": "bracket_repair_cost",
+  "prompt": "Write a Python function `def bracket_repair_cost(s: str) -> int` that, for a string containing only the characters '(', ')', '[' and ']', returns the minimum number of bracket characters that must be INSERTED (anywhere) to make it properly balanced and nested. Existing characters cannot be removed or changed. The empty string needs 0. Example: '([)]' needs 2. (Hint: interval dynamic programming.)",
+  "tests": "assert bracket_repair_cost(\"\") == 0\nassert bracket_repair_cost(\"()[]\") == 0\nassert bracket_repair_cost(\"([)]\") == 2\nassert bracket_repair_cost(\"(((\") == 3\nassert bracket_repair_cost(\"([]\") == 1\nassert bracket_repair_cost(\"][\") == 2\nassert bracket_repair_cost(\"([)\") == 1\nassert bracket_repair_cost(\"[(])\") == 2\n",
+  "reference": "def bracket_repair_cost(s):\n    pairs = {\"(\": \")\", \"[\": \"]\"}\n    n = len(s)\n    dp = [[0] * (n + 1) for _ in range(n + 1)]\n    for length in range(1, n + 1):\n        for i in range(0, n - length + 1):\n            j = i + length\n            best = 1 + dp[i + 1][j]\n            if s[i] in pairs:\n                for k in range(i + 1, j):\n                    if s[k] == pairs[s[i]]:\n                        best = min(best, dp[i + 1][k] + dp[k + 1][j])\n            dp[i][j] = best\n    return dp[0][n]\n"
+ },
+ {
+  "id": "E33",
+  "tier": 3,
+  "skill": "parsing",
+  "entry": "run_tiny",
+  "prompt": "Write a Python function `def run_tiny(program: str) -> dict[str, int]` that interprets a tiny register machine. The program has one instruction per line; blank lines are ignored and do not count as instructions. Operands V are either an integer literal (e.g. 5, -2) or a register name; registers start at 0. Instructions: 'set X V' (X = V), 'add X V' (X += V), 'mul X V' (X *= V), 'dec X' (X -= 1), 'jnz V OFF' (if V != 0, jump OFF instructions relative to this one, where OFF is also an operand; otherwise continue to the next). Execution stops when the instruction pointer leaves the program (in either direction). Return a dict of every register that was the target of an executed set/add/mul/dec, with its final value. Raise RuntimeError if more than 10000 instructions are executed, and ValueError for an unknown instruction or wrong number of operands.",
+  "tests": "assert run_tiny(\"set a 5\\nadd a 3\\nmul a a\") == {\"a\": 64}\nassert run_tiny(\"set n 5\\nset r 1\\nmul r n\\ndec n\\njnz n -2\") == {\"n\": 0, \"r\": 120}\nassert run_tiny(\"\") == {}\nassert run_tiny(\"jnz 1 2\\nset x 1\\nset y 2\") == {\"y\": 2}\nassert run_tiny(\"set a b\\n\\nadd c 0\") == {\"a\": 0, \"c\": 0}\nassert run_tiny(\"set a 1\\njnz a -5\\nset b 1\") == {\"a\": 1}\ntry:\n    run_tiny(\"set a 1\\njnz a 0\")\n    raise AssertionError(\"expected RuntimeError\")\nexcept RuntimeError:\n    pass\nfor bad in [\"push 3\", \"set a\", \"dec\"]:\n    try:\n        run_tiny(bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"accepted \" + repr(bad))\n",
+  "reference": "def run_tiny(program):\n    code = [line.split() for line in program.splitlines() if line.strip()]\n    regs = {}\n\n    def val(t):\n        try:\n            return int(t)\n        except ValueError:\n            return regs.get(t, 0)\n\n    pc = 0\n    steps = 0\n    while 0 <= pc < len(code):\n        steps += 1\n        if steps > 10000:\n            raise RuntimeError(\"step limit exceeded\")\n        ins = code[pc]\n        op = ins[0]\n        if op == \"set\" and len(ins) == 3:\n            regs[ins[1]] = val(ins[2])\n        elif op == \"add\" and len(ins) == 3:\n            regs[ins[1]] = regs.get(ins[1], 0) + val(ins[2])\n        elif op == \"mul\" and len(ins) == 3:\n            regs[ins[1]] = regs.get(ins[1], 0) * val(ins[2])\n        elif op == \"dec\" and len(ins) == 2:\n            regs[ins[1]] = regs.get(ins[1], 0) - 1\n        elif op == \"jnz\" and len(ins) == 3:\n            if val(ins[1]) != 0:\n                pc += val(ins[2])\n                continue\n        else:\n            raise ValueError(\"bad instruction: %r\" % (\" \".join(ins),))\n        pc += 1\n    return regs\n"
+ },
+ {
+  "id": "E34",
+  "tier": 3,
+  "skill": "algorithms",
+  "entry": "kth_pair_sum",
+  "prompt": "Write a Python function `def kth_pair_sum(a: list[int], b: list[int], k: int) -> int` where a and b are sorted ascending (duplicates allowed). Consider all len(a)*len(b) sums a[i] + b[j] (counting repeats). Return the k-th smallest of them, with k 1-based. Raise ValueError if k < 1 or k > len(a)*len(b). The lists can have 10_000+ elements each, so generating all sums is too slow; aim for roughly O(k log k).",
+  "tests": "assert kth_pair_sum([1, 7, 11], [2, 4, 6], 1) == 3\nassert kth_pair_sum([1, 7, 11], [2, 4, 6], 3) == 7\nassert kth_pair_sum([1, 7, 11], [2, 4, 6], 7) == 13\nassert kth_pair_sum([1, 7, 11], [2, 4, 6], 9) == 17\nassert kth_pair_sum([1, 1, 2], [1, 2, 3], 2) == 2 and kth_pair_sum([1, 1, 2], [1, 2, 3], 5) == 3\nbig_a, big_b = list(range(0, 40000, 2)), list(range(1, 40001, 2))\nassert kth_pair_sum(big_a, big_b, 5) == 5\nfor args in [([1], [1], 0), ([1, 2], [1, 2], 5), ([], [1], 1)]:\n    try:\n        kth_pair_sum(*args)\n    except ValueError:\n        continue\n    raise AssertionError(\"accepted \" + repr(args))\n",
+  "reference": "import heapq\n\ndef kth_pair_sum(a, b, k):\n    if k < 1 or k > len(a) * len(b):\n        raise ValueError(\"k out of range\")\n    heap = [(a[i] + b[0], i, 0) for i in range(min(len(a), k))]\n    heapq.heapify(heap)\n    for _ in range(k - 1):\n        s, i, j = heapq.heappop(heap)\n        if j + 1 < len(b):\n            heapq.heappush(heap, (a[i] + b[j + 1], i, j + 1))\n    return heap[0][0]\n"
+ },
+ {
+  "id": "E35",
+  "tier": 3,
+  "skill": "parsing",
+  "entry": "get_path",
+  "prompt": "Write a Python function `def get_path(obj, path: str)` that looks up a value inside nested dicts/lists/tuples using a path string. The path is dot-separated segments; each segment is an optional dict key (any characters except '.', '[' and ']') followed by zero or more list indices written as [N] (N an integer, negative allowed), e.g. 'a.b[2].c', '[0].name', 'm[1][0]'. A segment must not be completely empty. The empty path returns obj itself. Keys look up dicts only; indices look up lists/tuples only. A missing key, an out-of-range index, or using a key/index on the wrong type raises KeyError. A malformed path (empty segment like 'a..b', non-integer index like 'a[x]', unclosed bracket like 'a[1') raises ValueError.",
+  "tests": "data = {\"a\": {\"b\": [10, 20, {\"c\": \"deep\"}]}, \"m\": [[1, 2], [3, 4]], \"t\": (\"x\", \"y\")}\nassert get_path(data, \"a.b[2].c\") == \"deep\"\nassert get_path(data, \"m[1][0]\") == 3\nassert get_path(data, \"a.b[-1].c\") == \"deep\"\nassert get_path(data, \"t[1]\") == \"y\"\nassert get_path([{\"name\": \"n0\"}], \"[0].name\") == \"n0\"\nassert get_path(data, \"\") is data\nfor bad in [\"a.x\", \"a.b[5]\", \"m.key\", \"a.b[0].c\"]:\n    try:\n        get_path(data, bad)\n    except KeyError:\n        continue\n    raise AssertionError(\"no KeyError for \" + repr(bad))\nfor bad in [\"a..b\", \"a[x]\", \"a[1\"]:\n    try:\n        get_path(data, bad)\n    except ValueError:\n        continue\n    raise AssertionError(\"no ValueError for \" + repr(bad))\n",
+  "reference": "import re\n\ndef get_path(obj, path):\n    if path == \"\":\n        return obj\n    tokens = []\n    for part in path.split(\".\"):\n        m = re.fullmatch(r\"([^.\\[\\]]*)((?:\\[-?\\d+\\])*)\", part)\n        if not m or (m.group(1) == \"\" and m.group(2) == \"\"):\n            raise ValueError(\"bad path: %r\" % (path,))\n        if m.group(1):\n            tokens.append(m.group(1))\n        tokens.extend(int(x) for x in re.findall(r\"\\[(-?\\d+)\\]\", m.group(2)))\n    cur = obj\n    for t in tokens:\n        if isinstance(t, str):\n            if not isinstance(cur, dict) or t not in cur:\n                raise KeyError(t)\n            cur = cur[t]\n        else:\n            if not isinstance(cur, (list, tuple)) or not -len(cur) <= t < len(cur):\n                raise KeyError(t)\n            cur = cur[t]\n    return cur\n"
+ },
+ {
+  "id": "E36",
+  "tier": 3,
+  "skill": "classes",
+  "entry": "IntervalSet",
+  "prompt": "Write a Python class `class IntervalSet` representing a set of integers as disjoint half-open intervals [start, end). Methods: `add(self, start: int, end: int) -> None` adds every integer in [start, end); `remove(self, start: int, end: int) -> None` removes every integer in [start, end); `contains(self, x: int) -> bool`; `total(self) -> int` returns how many integers are in the set; `intervals(self) -> list[tuple[int, int]]` returns the intervals sorted, disjoint and maximally merged (touching intervals like [1,3) and [3,5) become [1,5)). Calls with end <= start do nothing. A new IntervalSet() is empty.",
+  "tests": "s = IntervalSet()\ns.add(1, 3); s.add(5, 8); s.add(3, 4)\nassert s.intervals() == [(1, 4), (5, 8)]\nassert s.total() == 6\nassert s.contains(3) is True and s.contains(4) is False and s.contains(8) is False\ns.add(0, 10)\nassert s.intervals() == [(0, 10)]\ns.remove(2, 5)\nassert s.intervals() == [(0, 2), (5, 10)]\ns.remove(-5, 1); s.remove(9, 20)\nassert s.intervals() == [(1, 2), (5, 9)]\ns.add(7, 7); s.remove(6, 6); s.add(12, 14); s.add(2, 5)\nassert s.intervals() == [(1, 9), (12, 14)] and s.total() == 10\nt = IntervalSet()\nassert t.intervals() == [] and t.total() == 0 and t.contains(0) is False\n",
+  "reference": "class IntervalSet:\n    def __init__(self):\n        self._iv = []\n\n    def add(self, start, end):\n        if end <= start:\n            return\n        out = []\n        for s, e in self._iv:\n            if e < start or s > end:\n                out.append((s, e))\n            else:\n                start, end = min(s, start), max(e, end)\n        out.append((start, end))\n        self._iv = sorted(out)\n\n    def remove(self, start, end):\n        if end <= start:\n            return\n        out = []\n        for s, e in self._iv:\n            if e <= start or s >= end:\n                out.append((s, e))\n            else:\n                if s < start:\n                    out.append((s, start))\n                if e > end:\n                    out.append((end, e))\n        self._iv = sorted(out)\n\n    def contains(self, x):\n        return any(s <= x < e for s, e in self._iv)\n\n    def total(self):\n        return sum(e - s for s, e in self._iv)\n\n    def intervals(self):\n        return list(self._iv)\n"
+ }
+]

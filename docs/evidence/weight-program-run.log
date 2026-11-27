@@ -1,0 +1,21 @@
+[    4s] == Claude Code is turning the goal into behaviour tests
+[   15s]    Goal tests: 10 · control tests: 6
+[   15s] == Measuring the model as it is
+[   27s] AI: Before editing: 70% of the goal's tests pass, 50% of control tests.
+[   27s] == Reading the weights and comparing activity
+[   32s] == Round 1 of 3 · Claude Code writes a weight program
+[   37s] AI: Round 1: The filler tokens ('Sure', 'Certainly', 'Of course', 'Absolutely') are chosen as the first output token via the tied embedding rows. Scaling down those token rows reduces the model's pull toward starting with them, which is a targeted change that leaves the rest of the network intact. Use a moderate factor so control behavior isn't disrupted.
+[   55s] AI: Round 1: goal tests 70%, control 50% — rejected.
+[   55s] == Round 2 of 3 · Claude Code writes a weight program
+[   62s] AI: Round 2: Round 1 muted output rows for filler tokens by 0.6, which was too weak and the filler still wins (e.g. 'Sure,' on both prompts). Scaling rows down via a tied embedding also hurts input. Instead, strongly suppress the output rows more aggressively, but limit side effects by targeting only the filler-opening words and using a factor that actually flips the argmax: 0.2 for the opener tokens. Round 1 also never touched 'To boil an egg' failure, which is a must-contain 'water' issue the reply was truncated on; that is a separate length issue, so keep this round to one idea: filler suppression.
+[   96s] AI: Round 2: goal tests 80%, control 50% — kept.
+[   96s] == Round 3 of 3 · Claude Code writes a weight program
+[  103s] AI: Round 3: Round 2 (scale 0.2 on filler-token output rows) improved goal tests but 'Sure,' still wins on goldfish/fruit prompts, so the output logits for these tokens remain too high. Pushing the same single idea further: shrink those rows much harder (0.0 would also zero the input embedding for those tokens, so use a small nonzero factor) to suppress the filler openers. Adding 'Sure' variants like 'Certain' and 'Okay' is avoided to keep one idea per round.
+[  173s] AI: Round 3: goal tests 80%, control 50% — rejected.
+RESULT goal 70% -> 80%, control 50% -> 50%, saved: <project>/.build/wsptest/Qwen2.5-Coder-0.5B-Instruct/Qwen2.5-Coder-0.5B-Instruct-MLX-weight-program-EA00
+round 1 goal 70% control 50% kept false: output rows of 20 tokens (Sure, Certainly, Of, Absolutely, Great) scaled by 0.6 (shared with the input embedding)
+   why: The filler tokens ('Sure', 'Certainly', 'Of course', 'Absolutely') are chosen as the first output token via the tied embedding rows. Scaling down those token rows reduces the model's pull toward starting with them, which is a targeted change that leaves the rest of the network intact. Use a moderate factor so control behavior isn't disrupted.
+round 2 goal 80% control 50% kept true: output rows of 20 tokens (Sure, Certainly, Of, Absolutely, Great) scaled by 0.2 (shared with the input embedding)
+   why: Round 1 muted output rows for filler tokens by 0.6, which was too weak and the filler still wins (e.g. 'Sure,' on both prompts). Scaling rows down via a tied embedding also hurts input. Instead, strongly suppress the output rows more aggressively, but limit side effects by targeting only the filler-opening words and using a factor that actually flips the argmax: 0.2 for the opener tokens. Round 1 also never touched 'To boil an egg' failure, which is a must-contain 'water' issue the reply was truncated on; that is a separate length issue, so keep this round to one idea: filler suppression.
+round 3 goal 80% control 50% kept false: output rows of 20 tokens (Sure, Certainly, Of, Absolutely, Great) scaled by 0.05 (shared with the input embedding)
+   why: Round 2 (scale 0.2 on filler-token output rows) improved goal tests but 'Sure,' still wins on goldfish/fruit prompts, so the output logits for these tokens remain too high. Pushing the same single idea further: shrink those rows much harder (0.0 would also zero the input embedding for those tokens, so use a small nonzero factor) to suppress the filler openers. Adding 'Sure' variants like 'Certain' and 'Okay' is avoided to keep one idea per round.

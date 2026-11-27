@@ -1,0 +1,29 @@
+[    4s] AI: Memory plan: About 7 GB of 20 GB available.
+[    4s] == Exam before training (60 held-out problems)
+[   98s] EXAM Before: 4/60 = 6.7%  by skill: algorithms 1/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 1/5, text 0/2
+[   98s] AI: Starting point: 4 of 60 exam problems solved (7%).
+[   98s] == Round 1 · the student attempts 374 exercises
+[  610s] AI: Round 1: the student got 22% of its attempts right and solved 81 of 374 exercises itself; the teacher solved 293 more; 0 stayed unsolved.
+[  610s] == Round 1 · fine-tuning on 374 verified answers
+[  610s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[  821s] == Round 1 · exam after fine-tuning
+[  922s] EXAM Round 1: 2/60 = 3.3%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 2/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[  922s] == Round 1 · preference training on 293 right-vs-wrong pairs
+[  922s]    $ python <project>/Resources/qai_prefs.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 1200s] EXAM Round 1 + ORPO: 0/60 = 0.0%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 0/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[ 1200s] AI: Preference training scored 0% vs 3% without it, so this round keeps the plain fine-tune.
+[ 1200s] AI: Round 1: Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+[ 1200s] == Round 2 · the student attempts 293 exercises
+[ 1658s] AI: Round 2: the student got 15% of its attempts right and solved 43 of 293 exercises itself; the teacher solved 250 more; 0 stayed unsolved.
+[ 1658s] == Round 2 · fine-tuning on 667 verified answers
+[ 1658s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 1990s] == Round 2 · exam after fine-tuning
+[ 2049s] EXAM Round 2: 2/60 = 3.3%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 1/5, text 0/2
+[ 2049s] == Round 2 · preference training on 543 right-vs-wrong pairs
+[ 2049s]    $ python <project>/Resources/qai_prefs.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 2259s] EXAM Round 2 + ORPO: 4/60 = 6.7%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 3/3, math 1/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[ 2259s] AI: Round 2: Exam 7% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+RESULT exam 6.7% -> 6.7%  fused: none
+round 1: tasks 374 attempts 81/374 self 81 teacher 293 unsolved 0 examples 374 pairs 293 examSFT 3.3 examPref 0.0 kept false Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+round 2: tasks 293 attempts 43/293 self 43 teacher 250 unsolved 0 examples 667 pairs 543 examSFT 3.3 examPref 6.7 kept false Exam 7% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+exit 0

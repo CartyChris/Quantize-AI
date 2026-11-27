@@ -1,0 +1,86 @@
+[    3s] AI: Memory plan: About 7 GB of 20 GB available.
+[    3s] == Exam before training (60 held-out problems)
+[   94s] EXAM Before: 4/60 = 6.7%  by skill: algorithms 1/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 1/5, text 0/2
+[   94s] AI: Starting point: 4 of 60 exam problems solved (7%).
+[   94s] == Round 1 of 3 · Claude Code is writing 32 exercises
+[   98s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  178s]    Teacher wrote 16 exercises; 13 passed validation (reference passes its tests, an empty stub fails them).
+[  180s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  181s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  181s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  181s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[  182s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  182s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  183s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  183s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[  185s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  186s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  186s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  186s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[  186s] == Round 1 · the student attempts 45 exercises
+[  529s] == Round 1 · Claude Code solves the 45 exercises the student missed
+[  566s] AI: Round 1: the student got 0% of its attempts right and solved 0 of 45 exercises itself; the teacher solved 45 more; 0 stayed unsolved.
+[  566s] == Round 1 · fine-tuning on 45 verified answers
+[  566s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[  608s] == Round 1 · exam after fine-tuning
+[  683s] EXAM Round 1: 2/60 = 3.3%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[  683s] == Round 1 · preference training on 45 right-vs-wrong pairs
+[  683s]    $ python <project>/Resources/qai_prefs.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[  796s] EXAM Round 1 + ORPO: 1/60 = 1.7%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 0/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[  796s] AI: Preference training scored 2% vs 3% without it, so this round keeps the plain fine-tune.
+[  796s] AI: Round 1: Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+[  796s] == Round 2 of 3 · Claude Code is writing 32 exercises
+[  799s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  799s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  799s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  799s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[  800s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  800s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  801s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  801s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[  802s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  802s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  802s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[  802s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[  802s] == Round 2 · the student attempts 45 exercises
+[ 1130s] == Round 2 · Claude Code solves the 44 exercises the student missed
+[ 1171s] AI: Round 2: the student got 1% of its attempts right and solved 1 of 45 exercises itself; the teacher solved 44 more; 0 stayed unsolved.
+[ 1171s] == Round 2 · fine-tuning on 90 verified answers
+[ 1171s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 1251s] == Round 2 · exam after fine-tuning
+[ 1347s] EXAM Round 2: 3/60 = 5.0%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 1/5, text 0/2
+[ 1347s] == Round 2 · preference training on 90 right-vs-wrong pairs
+[ 1347s]    $ python <project>/Resources/qai_prefs.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 1480s] EXAM Round 2 + ORPO: 2/60 = 3.3%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[ 1480s] AI: Preference training scored 3% vs 5% without it, so this round keeps the plain fine-tune.
+[ 1480s] AI: Round 2: Exam 5% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+[ 1480s] == Round 3 of 3 · Claude Code is writing 32 exercises
+[ 1483s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1483s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1484s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1484s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[ 1485s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1485s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1485s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1485s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[ 1486s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1486s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1486s]    The teacher could not write exercises: Claude Code: You've hit your 5-hour limit · resets 6:20am (America/New_York). Run `claude` in Terminal to sign in.
+[ 1486s]    Teacher wrote 0 exercises; 0 passed validation (reference passes its tests, an empty stub fails them).
+[ 1486s] == Round 3 · the student attempts 44 exercises
+[ 1809s] == Round 3 · Claude Code solves the 44 exercises the student missed
+[ 1865s] AI: Round 3: the student got 0% of its attempts right and solved 0 of 44 exercises itself; the teacher solved 44 more; 0 stayed unsolved.
+[ 1865s] == Round 3 · fine-tuning on 134 verified answers
+[ 1865s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 1986s] == Round 3 · exam after fine-tuning
+[ 2077s] EXAM Round 3: 2/60 = 3.3%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 1/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 0/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[ 2077s] == Round 3 · preference training on 134 right-vs-wrong pairs
+[ 2077s]    $ python <project>/Resources/qai_prefs.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[ 2242s] EXAM Round 3 + ORPO: 2/60 = 3.3%  by skill: algorithms 0/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[ 2242s] AI: Preference training scored 3% vs 3% without it, so this round keeps the plain fine-tune.
+[ 2242s] AI: Round 3: Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+RESULT exam 6.7% -> 6.7%  fused: none
+round 1: tasks 45 attempts 0/180 self 0 teacher 45 unsolved 0 examples 45 pairs 45 examSFT 3.3 examPref 1.7 kept false Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+round 2: tasks 45 attempts 1/178 self 1 teacher 44 unsolved 0 examples 90 pairs 90 examSFT 5.0 examPref 3.3 kept false Exam 5% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+round 3: tasks 44 attempts 0/176 self 0 teacher 44 unsolved 0 examples 134 pairs 134 examSFT 3.3 examPref 3.3 kept false Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+exit 0

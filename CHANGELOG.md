@@ -1,0 +1,21 @@
+# Changelog
+
+## 1.3.0
+- **Code Gym**, a verified coding training loop:
+  - The teacher writes exercises with hidden tests, and they are validated: the reference must pass and an empty stub must fail.
+  - The student tries each exercise several times, and every attempt is executed.
+  - Correct answers and verified teacher answers become LoRA training data, with optional ORPO/DPO preference training.
+  - A held-out exam of 36 original problems, plus problems the teacher writes once, gates every round.
+  - Difficulty adapts to the student's pass rate.
+  - Coding datasets with tests (MBPP, HumanEval-style) can be imported without a teacher.
+  - A memory planner shrinks batch size and length to fit, and makes a 4-bit (QLoRA) training copy when a model is too large.
+- **Weight-space programming** in the Weight Lab: from a plain-English goal, the AI writes tests, reads a weight and activation dossier and small weight windows, then writes direct edits to neurons, heads, rows, columns, single values or token output rows. Every edit is measured and kept only if it helps.
+- **No cut-offs:** chat continues without a limit by default, and the context slides when full. Context presets go up to 1M tokens. API replies hit by a length limit are resumed (OpenAI-compatible and Anthropic), and Claude Code's output cap is raised to 64K.
+- **Chat code check:** optionally runs the Python in a reply and sends crashes back to the model to fix, at most twice.
+- **Fixes:** the default LoRA learning rate for coding training is now 2e-5 (1e-4 damaged a small model); Windows line endings in imported data are normalized; exercises the student keeps missing no longer pile up duplicate answers in the training set; and an empty API reply now falls back to the reasoning text.
+
+## 1.2.0
+- Eight procedural Metal 3D scenes with a GPU-time governor, centred empty states, MCP tool servers for the agent, a persistent activity log, and a 38% idle CPU drain fixed.
+
+## 1.1.0
+- Teacher training, the Brain, evaluations, sparse-active models, growing models, a larger chat context, and the agent with activity box.

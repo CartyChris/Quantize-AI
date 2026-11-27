@@ -1,0 +1,57 @@
+# Auditing this repository
+
+This code was written by an AI coding assistant (Claude, by Anthropic) under the owner's direction, with two helper agents. One wrote the coding exam, the other the preference trainer. The rest of this page lets an independent reviewer, human or AI, check that nothing was hidden, broken on purpose or overstated.
+
+## 1. What is here, and what is not
+
+- **Here:** all Swift sources (`Sources/`), the Python sidecars (`Resources/qai_*.py`), the Metal shaders (`Resources/Scenes.metal`), the coding exam, build scripts, the vendored llama.cpp converter and gguf-py (`Resources/llama`, MIT, with its LICENSE), test logs (`docs/evidence`), and `MANIFEST.sha256` (the SHA-256 of every file in this commit).
+- **Not here:** compiled binaries. `Resources/bin` (llama.cpp tools and uv) is rebuilt by `scripts/build_engines.sh`, and generated files (shader library, scene thumbnails, app icon) are made by `scripts/build_app.sh`. The release DMG contains them, with the hashes below.
+
+| File in the 1.3.0 app | SHA-256 | Origin |
+|---|---|---|
+| llama-quantize | 4589dfab8b9f6a202f87fd0edc11524ad342f8bad0be8d3ca80b01a572ed10dc | llama.cpp build 11541, commit ce8c04021 (Unsloth's tree), Metal, static |
+| llama-server | dfe9b91e98a366c0701502e8a3d0a9761e48a48f2bf217da54714a8df497841f | same |
+| llama-imatrix | a11281c834c27630099ae63a14c60dffb64e9024304709afdf14eeeaa6b3b583 | same |
+| llama-perplexity | b1dfad00d3b6301418f14e00760ca02bc0adb25f24d42cee08794e92223d0ab3 | same |
+| uv | 60683d72e19df835ddea6bdf3cf1767958abc454de4195ae1cd463d6274a96d3 | Astral uv 0.11.24, official release |
+
+A rebuild from source will not be byte-identical, because builds embed paths and timestamps. Compare behaviour (`--version`, the tests below) rather than bytes.
+
+## 2. Verify the release
+
+```bash
+shasum -a 256 Quantize-AI-1.3.0.dmg                       # compare with the release notes
+hdiutil verify Quantize-AI-1.3.0.dmg
+codesign --verify --deep --strict "/Volumes/Quantize AI/Quantize AI.app"
+shasum -a 256 -c MANIFEST.sha256                           # every source file matches this commit
+```
+
+## 3. Re-run the evidence
+
+| Claim | Command |
+|---|---|
+| Exam is valid (references pass, stubs fail) | `python3 scripts/validate_exam.py` → `VALID 36/36` |
+| ORPO/DPO loss formulas | `python3 Resources/qai_prefs.py --self-test` → `SELF-TEST PASSED` |
+| Code Gym before/after | `swift build -c release --product qai` then `.build/release/qai gym <mlx-model> --brain ./B --out ./O --teacher claudeCode --rounds 3 --tasks 32` |
+| Exam only, with an adapter | `.build/release/qai gym <model> --exam-only [--adapter <dir>] --dump` |
+| Memory plan for a model | `.build/release/qai trainplan <model> --budget 20` |
+| Import coding tasks with tests | `.build/release/qai importcode google-research-datasets/mbpp --brain ./B --limit 50` |
+| Weight-space programming | `.build/release/qai wsp <mlx-model> --ai claudeCode --rounds 3 --goal "..."` |
+| Scene GPU cost | `.build/release/qai scenes ./out` (prints GPU ms per scene) |
+
+The logs in `docs/evidence` are unedited apart from replacing local folder paths with `<project>` and `~`. The negative results are kept on purpose: `code-gym-run1-lr1e-4.log` shows a configuration mistake (learning rate too high) and `code-gym-run2.log` and `code-gym-run3-mbpp.log` show no improvement. Run 3 also revealed duplicated answers in the training set, fixed in this commit, so its round 2 trained on 667 answers where 374 were distinct.
+
+## 4. What to look at closely
+
+- **Code execution:** `CodeCheck.run` in `Sources/QuantizeCore/Util.swift` runs model-written code under `sandbox-exec`, with no network, no writes outside a temporary folder, no reads from the home folder, and no spawning of other programs.
+- **Outside programs:** MCP tool servers (`Sources/QuantizeCore/MCP.swift`) run with the user's permissions. Each tool call asks first by default. Their environment variables are stored in the Keychain.
+- **Network:** the app contacts only the AI providers you configure, Hugging Face (search, model and dataset downloads when you ask), and localhost model servers it starts. There is no telemetry.
+- **Data on disk:** settings in `UserDefaults` (`ai.quantize.app`), API keys in the Keychain, models and the Brain in `~/Quantize AI Models`, and the activity log and chats in `~/Library/Application Support/QuantizeAI`.
+- **Training guard rails:** the exam is never trained on (`CodeGym.run`), teacher tasks too similar to the exam are dropped, and rounds are kept only if the exam improves. Weight programs are kept only if goal tests improve and control tests stay within 10 points.
+- **Weight edits on 4-bit models:** an edited matrix is stored in 16-bit instead of being re-quantized (`qai_wsp.py` `set_weight`), because re-quantizing smeared single-value edits across their 64-value group.
+
+## 5. Known limitations
+
+- Code Gym did not improve a 0.5B student in any of three tested set-ups. Larger students were not tested on this Mac, and the memory planner's figures for 7B–27B models are estimates.
+- Not notarized. Claude Code and Codex are reached through their own CLIs, and the Anthropic API path and many providers were not exercised in these tests.
+- Weight-space programming was demonstrated on one goal with a 10-test set.

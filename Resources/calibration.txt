@@ -1,0 +1,163 @@
+The harbor town woke slowly on market days. Fishing boats came in before sunrise, their hulls low in the water, and by the time the bakery opened its shutters the quay was already slick with ice and scales. Marta counted crates while her brother argued prices with a buyer from the city. She had learned long ago that the first offer was never the real one, and that silence was a better bargaining tool than shouting. When the buyer finally nodded, she wrote the figure in a small notebook, tore out the page, and handed it over without a word.
+
+User: I have a meeting at 3 pm in Lisbon and my colleague is in Chicago. What time is that for her?
+Assistant: Lisbon is normally six hours ahead of Chicago. A 3:00 pm meeting in Lisbon would be 9:00 am in Chicago. Keep in mind that the two regions switch to daylight saving time on different dates, so for a few weeks each spring and autumn the gap is five hours instead of six.
+User: Good point. Can you draft a short invite?
+Assistant: Subject: Quarterly planning sync. Hi Dana, could we meet Thursday at 3:00 pm Lisbon time, which is 9:00 am for you? I would like to review the roadmap, agree on the three priorities for next quarter, and decide who owns each one. Thirty minutes should be enough. Thanks, Rui.
+
+Photosynthesis converts light energy into chemical energy. In the light-dependent reactions, which take place in the thylakoid membranes, water is split, oxygen is released, and the energy carriers ATP and NADPH are produced. In the Calvin cycle, which takes place in the stroma, those carriers are used to fix carbon dioxide into three-carbon sugars. The overall process can be summarized as six molecules of carbon dioxide plus six molecules of water yielding one molecule of glucose and six molecules of oxygen.
+
+def merge_intervals(intervals):
+    """Merge overlapping intervals and return a sorted list."""
+    if not intervals:
+        return []
+    intervals.sort(key=lambda pair: pair[0])
+    merged = [intervals[0]]
+    for start, end in intervals[1:]:
+        last_start, last_end = merged[-1]
+        if start <= last_end:
+            merged[-1] = (last_start, max(last_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+print(merge_intervals([(1, 3), (2, 6), (8, 10), (15, 18)]))  # [(1, 6), (8, 10), (15, 18)]
+
+Problem: A train leaves a station at 9:15 and travels at 80 kilometres per hour. A second train leaves the same station at 10:00 and travels in the same direction at 110 kilometres per hour. When does the second train catch the first?
+Reasoning: When the second train departs, the first has been travelling for 45 minutes, which is 0.75 hours, so it is 80 × 0.75 = 60 kilometres ahead. The second train closes the gap at 110 − 80 = 30 kilometres per hour. Closing 60 kilometres at 30 kilometres per hour takes 2 hours. Therefore the second train catches the first at 12:00, at a distance of 110 × 2 = 220 kilometres from the station.
+
+The committee's report, published after eighteen months of hearings, reached three conclusions. First, the existing regulations had been written for a market that no longer existed. Second, enforcement had been uneven, with small firms bearing a disproportionate share of penalties. Third, any reform would need to be phased in over several years to avoid disrupting supply. Critics argued that the timeline was too generous; supporters replied that a faster schedule would simply move production abroad.
+
+{"order_id": 48213, "customer": {"name": "Priya Raman", "tier": "gold"}, "items": [{"sku": "KB-204", "qty": 1, "price": 89.0}, {"sku": "MS-118", "qty": 2, "price": 24.5}], "shipping": {"method": "express", "cost": 12.0}, "total": 150.0, "paid": true}
+
+| Planet  | Mean distance from Sun (AU) | Orbital period (years) | Known moons |
+|---------|-----------------------------|------------------------|-------------|
+| Mercury | 0.39                        | 0.24                   | 0           |
+| Earth   | 1.00                        | 1.00                   | 1           |
+| Jupiter | 5.20                        | 11.86                  | 95          |
+| Neptune | 30.07                       | 164.8                  | 16          |
+
+To make a simple tomato sauce, warm three tablespoons of olive oil in a wide pan over medium heat. Add two sliced cloves of garlic and cook for about a minute, until fragrant but not browned. Pour in a can of crushed tomatoes, season with salt, and simmer gently for twenty minutes, stirring now and then. Tear in a handful of basil at the end. If the sauce tastes sharp, a small knob of butter will round it out better than sugar.
+
+function debounce(fn, delayMs) {
+  let timer = null;
+  return function (...args) {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn.apply(this, args), delayMs);
+  };
+}
+
+const onResize = debounce(() => console.log(window.innerWidth), 200);
+window.addEventListener("resize", onResize);
+
+La bibliothèque municipale a rouvert ses portes après deux ans de travaux. Les lecteurs y trouvent désormais une salle silencieuse au dernier étage, un espace pour les enfants au rez-de-chaussée et un petit café près de l'entrée. La directrice espère que les nouveaux horaires, plus tardifs en semaine, attireront les étudiants et les personnes qui travaillent pendant la journée.
+
+El equipo llegó al estadio dos horas antes del partido. El entrenador repasó la estrategia en la pizarra: presionar alto durante los primeros quince minutos, mantener la posesión en el centro del campo y aprovechar la velocidad de los extremos. Nadie habló mucho. Afuera, la lluvia había empezado a caer sobre las gradas vacías.
+
+Die Stadtverwaltung plant, bis zum nächsten Sommer dreißig neue Ladestationen für Elektrofahrzeuge zu errichten. Die Standorte wurden nach einer Befragung der Anwohner ausgewählt. Besonders in den dicht bebauten Vierteln, in denen kaum jemand eine eigene Garage besitzt, ist die Nachfrage hoch.
+
+今日は朝から雨が降っています。駅までの道はいつもより混んでいて、電車も少し遅れていました。会社に着くと、同僚が温かいお茶を入れてくれました。午後には雨が止み、窓の外に薄い虹が見えました。
+
+机器学习模型的训练通常分为三个阶段：数据准备、模型训练和评估。在数据准备阶段，需要清洗数据并将其划分为训练集和测试集。训练完成后，应当在从未见过的数据上评估模型，以确认它是否真正学到了规律，而不是仅仅记住了训练样本。
+
+Q: What is the difference between a process and a thread?
+A: A process is an independent program in execution with its own address space, file handles, and system resources. A thread is a unit of execution inside a process; threads of the same process share memory and resources but each has its own stack and program counter. Creating and switching between threads is cheaper than between processes, but because threads share memory, a bug in one can corrupt data used by another, so access to shared state has to be synchronized.
+
+SELECT c.name, COUNT(o.id) AS orders, ROUND(SUM(o.total), 2) AS revenue
+FROM customers AS c
+JOIN orders AS o ON o.customer_id = c.id
+WHERE o.created_at >= DATE '2025-01-01'
+GROUP BY c.name
+HAVING COUNT(o.id) >= 3
+ORDER BY revenue DESC
+LIMIT 10;
+
+Dear Mr. Okafor, thank you for your letter of 4 March regarding the delayed delivery. I have spoken with our warehouse and can confirm that the replacement part was dispatched this morning by courier; the tracking reference is enclosed. As an apology for the inconvenience, we have refunded the delivery charge in full. If the part has not arrived by Friday, please contact me directly and I will arrange a visit from one of our engineers at no cost to you. Yours sincerely, Helen Marsh, Customer Care.
+
+The old lighthouse keeper had a theory about storms. They announced themselves, he said, not with wind but with stillness: the gulls went quiet, the swell flattened, and the air took on a metallic taste. By the time the barometer dropped, he had already lit the lamp and checked the oil twice. Forty years on the rock had taught him that preparation was a kind of courage, and that the sea respected neither bravery nor fear, only attention.
+
+Step 1: Identify what is being asked. We need the probability of drawing two red marbles in a row, without replacement, from a bag containing 5 red and 7 blue marbles.
+Step 2: The probability that the first marble is red is 5/12.
+Step 3: After one red marble is removed, 4 red marbles remain out of 11, so the probability that the second is red is 4/11.
+Step 4: Multiply the two probabilities: (5/12) × (4/11) = 20/132 = 5/33.
+Answer: 5/33, which is approximately 0.1515, or about 15.2 percent.
+
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct Node {
+    int value;
+    struct Node *next;
+} Node;
+
+Node *push(Node *head, int value) {
+    Node *node = malloc(sizeof(Node));
+    if (node == NULL) {
+        return head;
+    }
+    node->value = value;
+    node->next = head;
+    return node;
+}
+
+int main(void) {
+    Node *head = NULL;
+    for (int i = 0; i < 5; i++) {
+        head = push(head, i * i);
+    }
+    for (Node *n = head; n != NULL; n = n->next) {
+        printf("%d\n", n->value);
+    }
+    return 0;
+}
+
+Summary of the quarterly results: revenue rose 12 percent year over year to 4.8 billion, driven mainly by subscription growth in Europe and Southeast Asia. Operating margin narrowed from 21.4 percent to 19.9 percent because of higher infrastructure spending and a one-time restructuring charge. Free cash flow was 610 million. Management reaffirmed its full-year guidance but warned that currency movements could reduce reported revenue by one to two percentage points in the second half.
+
+Why do we dream? Researchers have proposed several explanations, and they are not mutually exclusive. One view holds that dreaming helps consolidate memories, replaying the day's experiences so that useful patterns are strengthened and noise is discarded. Another suggests that dreams let the brain rehearse responses to threats in a safe setting. A third treats dreams as a side effect of the sleeping brain trying to make sense of random activity. What is clear is that people deprived of dream-rich sleep perform worse on learning tasks the following day.
+
+fn fibonacci(n: u32) -> u64 {
+    let (mut a, mut b) = (0u64, 1u64);
+    for _ in 0..n {
+        let next = a + b;
+        a = b;
+        b = next;
+    }
+    a
+}
+
+fn main() {
+    let values: Vec<u64> = (0..10).map(fibonacci).collect();
+    println!("{:?}", values);
+}
+
+Instructions: Rewrite the following sentence so that it is more concise. Original: "Due to the fact that the weather conditions were not favourable, the decision was made by the organisers to postpone the event until a later date." Rewritten: "Because of bad weather, the organisers postponed the event."
+
+Translate into English: "Wer rastet, der rostet." Literal translation: "Whoever rests, rusts." Meaning: if you stop using a skill or stop being active, you lose your ability; the closest English proverb is "Use it or lose it."
+
+The patient is a 54-year-old who presents with three days of productive cough, fever to 38.6 degrees Celsius, and pleuritic chest pain on the right side. Examination reveals reduced breath sounds and dullness to percussion at the right base. A chest radiograph shows consolidation in the right lower lobe. The working diagnosis is community-acquired pneumonia. This is an educational example only and is not medical advice.
+
+Checklist before deploying to production: run the full test suite and confirm it passes; review the database migration for locking behaviour on large tables; verify that feature flags default to off; check that dashboards and alerts exist for the new endpoints; announce the deployment window in the team channel; and make sure someone who did not write the change knows how to roll it back.
+
+Once the proof of the lemma is in hand, the theorem follows quickly. Suppose, for contradiction, that the sequence does not converge. Then there exists some positive epsilon such that for every N we can find indices m and n greater than N whose terms differ by at least epsilon. But the lemma shows that the terms are eventually within epsilon over two of a fixed value L, and the triangle inequality then forces any two such terms to lie within epsilon of each other. This contradiction completes the proof.
+
+She opened the letter on the train, somewhere between the river and the first tunnel. It was shorter than she had expected: a single page, the handwriting careful, the ink slightly smudged at one corner as though it had been folded before it was dry. He was sorry. He had taken the job in Vancouver. He hoped she would understand, and he hoped, though he knew he had no right to, that she would write back. She read it twice, folded it along its original creases, and watched the fields go by until the light changed.
+
+import Foundation
+
+struct Temperature {
+    var celsius: Double
+    var fahrenheit: Double { celsius * 9 / 5 + 32 }
+    var kelvin: Double { celsius + 273.15 }
+}
+
+let readings = [18.5, 21.0, 19.75, 23.25].map(Temperature.init)
+let average = readings.map(\.celsius).reduce(0, +) / Double(readings.count)
+print(String(format: "Average: %.2f °C", average))
+
+Frequently asked questions. How do I reset my password? Open Settings, choose Account, then select Reset Password; a link will be sent to the email address on file. Can I use the app offline? Yes, documents you have opened recently remain available, and changes sync when you reconnect. How do I cancel my subscription? Go to Billing and choose Cancel Plan; you keep access until the end of the current billing period. Who can see my shared folders? Only the people you invite, unless you turn on link sharing.
+
+In 1854 a physician named John Snow mapped cholera cases in a London neighbourhood and noticed that they clustered around a single water pump on Broad Street. At the time most doctors believed the disease spread through foul air. Snow persuaded local officials to remove the pump handle, and the outbreak subsided. His map is now regarded as one of the founding documents of epidemiology, not because it proved the cause of cholera, but because it showed how careful observation of where and when cases occur can reveal what conventional wisdom misses.
+
+The function f(x) = x³ − 6x² + 9x + 1 has derivative f′(x) = 3x² − 12x + 9 = 3(x − 1)(x − 3). The derivative is zero at x = 1 and x = 3. Since f″(x) = 6x − 12, we have f″(1) = −6, which is negative, so x = 1 is a local maximum with value f(1) = 5; and f″(3) = 6, which is positive, so x = 3 is a local minimum with value f(3) = 1.
+
+Negotiation is rarely about the thing on the table. Two departments fighting over a budget line are usually fighting over recognition, risk, or control. A useful first move is therefore to ask each side what would have to be true for them to feel the outcome was fair, and to write the answers down where everyone can see them. Often the lists overlap more than anyone expected, and the remaining disagreement is small enough to split.
