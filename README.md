@@ -2,6 +2,9 @@
 
 A native macOS app (SwiftUI, Apple silicon, macOS 14+) for shrinking, testing, training and directly editing local language models. It is built around llama.cpp and Apple MLX, and any AI you connect (Claude Code, Codex, an API or a local model) can plan the work and operate the app.
 
+<img width="1800" height="1100" alt="image" src="https://github.com/user-attachments/assets/07221fa6-0c49-4d61-a6b0-d423f8b4078c" />
+
+
 ## What it does
 
 | Area | What you get |
