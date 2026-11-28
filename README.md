@@ -36,6 +36,9 @@ These numbers come from the logs in [`docs/evidence`](docs/evidence) and can be 
 - **No cut-offs:** against a server capped at 40 tokens per reply, the API path kept continuing and returned 2,175 words.
 - **Self-tests:** `qai selftest` checks the trace warnings (each with a positive and a negative case) and the partial-credit grader. `scripts/validate_exam.py` prints `VALID 36/36`.
 
+<img width="1800" height="1100" alt="image" src="https://github.com/user-attachments/assets/add45ce5-949c-498c-bbbe-63702cc49d6f" />
+
+
 ## Requirements and build
 
 - Apple silicon Mac, macOS 14 or later, Xcode command-line tools (Swift 5.10+, `xcrun metal`).
