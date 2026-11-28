@@ -279,6 +279,12 @@ public enum ChatClient {
 
     /// Non-interactive helper: collects a full reply.
     public static func complete(server: ModelServer, messages: [ChatMessage], params: ChatParams) async throws -> (text: String, tokensPerSecond: Double?) {
+        try await Tracer.span("Local · " + server.modelURL.lastPathComponent, kind: .llm, input: messages.map(\.content).joined(separator: "\n\n"), output: { $0.text }) {
+            try await completeUntraced(server: server, messages: messages, params: params)
+        }
+    }
+
+    private static func completeUntraced(server: ModelServer, messages: [ChatMessage], params: ChatParams) async throws -> (text: String, tokensPerSecond: Double?) {
         var text = "", reasoning = "", tps: Double?
         for try await d in stream(server: server, messages: messages, params: params) {
             switch d {

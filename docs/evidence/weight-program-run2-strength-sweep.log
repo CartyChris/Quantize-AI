@@ -1,0 +1,31 @@
+[    8s] == Claude Code is turning the goal into behaviour tests
+[   21s]    Goal tests: 10 · control tests: 6
+[   21s] == Measuring the model as it is
+[   37s] AI: Before editing: 60% of the goal's tests pass, 83% of control tests.
+[   37s] == Reading the weights and comparing activity
+[   42s] == Round 1 of 3 · Claude Code writes a weight program
+[   51s] AI: Round 1: The contrast data doesn't isolate a filler-opener circuit, so I'm using the least invasive edit: shrinking the output rows of the tokens that start filler openers ('Certainly', 'Sure', 'Absolutely', 'Of course', 'Here's a', 'Great', 'Happy'). Those tokens' logits drop, so the model picks a direct answer start instead. Embeddings are tied, so I'm using a moderate factor (0.6) to keep input-side damage small and control tests stable.
+[   78s]    Round 1, as written: goal 60%, control 83%
+[  100s]    Round 1, half strength: goal 60%, control 83%
+[  118s]    Round 1, 1.5× strength: goal 60%, control 83%
+[  118s] AI: Round 1: goal tests 60%, control 83% (as written) — rejected.
+[  118s] == Round 2 of 3 · Claude Code writes a weight program
+[  121s] AI: Round 2: Failures show the model opening with 'Here's a', 'To boil', and wrong yes/no answers; the earlier global row scaling hurt. Tied embeddings make token-row scaling affect inputs too. A gentler, more targeted idea: suppress only the filler-opener tokens' output rows modestly (0.85) for 'Certainly', 'Sure', 'Absolutely', 'Of', 'Here', 'Great' without touching 'Happy' and others, keeping everything else intact.
+[  137s]    Round 2, as written: goal 60%, control 83%
+[  154s]    Round 2, half strength: goal 60%, control 83%
+[  172s]    Round 2, 1.5× strength: goal 70%, control 83%
+[  172s] AI: Round 2: goal tests 70%, control 83% (1.5× strength) — kept.
+[  172s] == Round 3 of 3 · Claude Code writes a weight program
+[  178s] AI: Round 3: Earlier rounds scaled filler-opener token rows (Certainly, Sure, Absolutely, Here) at 0.7 and got a gain to 70%. The remaining failures start with 'Here's a', 'To boil...' (fine) and one factual flip. 'Here' is the remaining offender ('Here's a' is forbidden). Strengthen suppression of 'Here' specifically plus 'Great' and 'Happy', which appear in other must-not lists, while keeping the previously suppressed set at the same level. Use a modest extra scale on 'Here' only, so the change is one idea and readable.
+[  197s]    Round 3, as written: goal 70%, control 83%
+[  216s]    Round 3, half strength: goal 70%, control 83%
+[  234s]    Round 3, 1.5× strength: goal 70%, control 83%
+[  234s] AI: Round 3: goal tests 70%, control 83% (as written) — rejected.
+RESULT goal 60% -> 70%, control 83% -> 83%, saved: <project>/.build/wsp2/Qwen2.5-Coder-0.5B-Instruct/Qwen2.5-Coder-0.5B-Instruct-MLX-weight-program-105F
+round 1 goal 60% control 83% kept false: output rows of 28 tokens (Certainly, Sure, Absolutely, Of, Here, Great, Happy) scaled by 0.6 (shared with the input embedding); (best of 3 strengths: as written)
+   why: The contrast data doesn't isolate a filler-opener circuit, so I'm using the least invasive edit: shrinking the output rows of the tokens that start filler openers ('Certainly', 'Sure', 'Absolutely', 'Of course', 'Here's a', 'Great', 'Happy'). Those tokens' logits drop, so the model picks a direct answer start instead. Embeddings are tied, so I'm using a moderate factor (0.6) to keep input-side damage small and control tests stable.
+round 2 goal 70% control 83% kept true: output rows of 16 tokens (Certainly, Sure, Absolutely, Here) scaled by 0.7000000000000001 (shared with the input embedding); (best of 3 strengths: 1.5× strength)
+   why: Failures show the model opening with 'Here's a', 'To boil', and wrong yes/no answers; the earlier global row scaling hurt. Tied embeddings make token-row scaling affect inputs too. A gentler, more targeted idea: suppress only the filler-opener tokens' output rows modestly (0.85) for 'Certainly', 'Sure', 'Absolutely', 'Of', 'Here', 'Great' without touching 'Happy' and others, keeping everything else intact.
+round 3 goal 70% control 83% kept false: output rows of 4 tokens (Here) scaled by 0.6 (shared with the input embedding); (best of 3 strengths: as written)
+   why: Earlier rounds scaled filler-opener token rows (Certainly, Sure, Absolutely, Here) at 0.7 and got a gain to 70%. The remaining failures start with 'Here's a', 'To boil...' (fine) and one factual flip. 'Here' is the remaining offender ('Here's a' is forbidden). Strengthen suppression of 'Here' specifically plus 'Great' and 'Happy', which appear in other must-not lists, while keeping the previously suppressed set at the same level. Use a modest extra scale on 'Here' only, so the change is one idea and readable.
+exit 0

@@ -118,7 +118,13 @@ public enum WeightProgrammer {
         return lines.joined(separator: "\n")
     }
 
-    public static func run(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String? = nil, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
+    public static func run(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String? = nil, sweep: Bool = true, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
+        try await Tracer.span("Weight program: " + String(goal.prefix(60)), kind: .run, input: goal, output: { String(format: "goal %.0f%% → %.0f%%", $0.baseline, $0.best) }) {
+            try await runUntraced(ai: ai, model: model, goal: goal, rounds: rounds, outputRoot: outputRoot, customPython: customPython, sweep: sweep, emit: emit)
+        }
+    }
+
+    static func runUntraced(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String?, sweep: Bool, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
         guard model.format != .gguf else { throw QAIError("Weight programming edits MLX or Safetensors models. Find the MLX version in Discover, program it, then quantize the result.") }
         guard let rt = await Engines.detectMLX(customPython: customPython) else { throw QAIError("Weight programming needs the MLX runtime. Open Settings → Engines to install it.") }
         let fm = FileManager.default
@@ -213,27 +219,49 @@ public enum WeightProgrammer {
             guard let step, let ops = step.ops else { emit(.log("Round \(round): no usable program was written.")); continue }
             emit(.ai("Round \(round): " + (step.why ?? "weight program")))
 
-            // 4. Apply to a copy of the best model so far, then measure.
-            let program = work.appendingPathComponent("r\(round).json")
-            try JSONSerialization.data(withJSONObject: ["ops": ops.map { $0.mapValues(\.value) }]).write(to: program)
-            let out = work.appendingPathComponent("r\(round)", isDirectory: true)
-            let applied: [String]
-            do {
-                let o = try await sidecar(rt.python, ["apply", "--model", (bestDir ?? model.url).path, "--program", program.path, "--out", out.path], want: "done", emit: emit)
-                applied = o["applied"] as? [String] ?? []
-            } catch { history.append("Round \(round): could not be applied (\(error.localizedDescription.prefix(120)))."); continue }
-            let (score, replies) = try await measure(model: out, tests: plan.tests, maxTokens: 160, emit: emit)
-            let (control, _) = try await measure(model: out, tests: plan.controlTests, maxTokens: 160, emit: emit)
-            let keep = score > run.best && control >= run.baselineControl - 10
-            run.rounds.append(WSPRound(round: round, why: step.why ?? "", ops: applied, score: score, control: control, kept: keep))
-            let sample = zip(plan.tests, replies).filter { !$0.0.passes($0.1) }.prefix(2).map { "“\(String($0.1.prefix(140)))”" }.joined(separator: " ")
-            history.append("Round \(round): \(applied.joined(separator: "; ")) → goal \(Int(score))%, control \(Int(control))% — \(keep ? "KEPT" : "rejected"). Still failing, e.g. \(sample)")
-            emit(.ai(String(format: "Round %d: goal tests %.0f%%, control %.0f%% — %@.", round, score, control, keep ? "kept" : "rejected")))
+            // 4. Apply to a copy of the best model so far and measure. The AI picks WHAT to edit; the harness also tries the same edit
+            //    weaker and stronger, because models are good at locating an effect and poor at guessing its exact strength.
+            let base = ops.map { $0.mapValues(\.value) }
+            var variants: [(label: String, ops: [[String: Any]])] = [("as written", base)]
+            if sweep, base.contains(where: { $0["factor"] is Double }) {
+                for (label, k) in [("half strength", 0.5), ("1.5× strength", 1.5)] {
+                    // Strength is the distance from 1 (no change): 0.2 at half strength is 0.6, at 1.5× it is 0 (clamped at −1).
+                    variants.append((label, base.map { op in
+                        var o = op
+                        if let f = op["factor"] as? Double { o["factor"] = max(-1, 1 + (f - 1) * k) }
+                        return o
+                    }))
+                }
+            }
+            var best: (dir: URL, applied: [String], score: Double, control: Double, replies: [String], label: String)?
+            for (v, variant) in variants.enumerated() {
+                let program = work.appendingPathComponent("r\(round)v\(v).json")
+                try JSONSerialization.data(withJSONObject: ["ops": variant.ops]).write(to: program)
+                let out = work.appendingPathComponent("r\(round)v\(v)", isDirectory: true)
+                guard let o = try? await sidecar(rt.python, ["apply", "--model", (bestDir ?? model.url).path, "--program", program.path, "--out", out.path], want: "done", emit: emit) else {
+                    history.append("Round \(round) (\(variant.label)): could not be applied."); continue
+                }
+                let (score, replies) = try await measure(model: out, tests: plan.tests, maxTokens: 160, emit: emit)
+                let (control, _) = try await measure(model: out, tests: plan.controlTests, maxTokens: 160, emit: emit)
+                emit(.log("Round \(round), \(variant.label): goal \(Int(score))%, control \(Int(control))%"))
+                // Rank by goal score, then by control score: among equal goals the gentler side effects win.
+                if best == nil || score > best!.score || (score == best!.score && control > best!.control) {
+                    if let old = best?.dir { try? fm.removeItem(at: old) }
+                    best = (out, o["applied"] as? [String] ?? [], score, control, replies, variant.label)
+                } else { try? fm.removeItem(at: out) }
+            }
+            guard let b = best else { continue }
+            let keep = b.score > run.best && b.control >= run.baselineControl - 10
+            let applied = b.applied + (variants.count > 1 ? ["(best of \(variants.count) strengths: \(b.label))"] : [])
+            run.rounds.append(WSPRound(round: round, why: step.why ?? "", ops: applied, score: b.score, control: b.control, kept: keep))
+            let sample = zip(plan.tests, b.replies).filter { !$0.0.passes($0.1) }.prefix(2).map { "“\(String($0.1.prefix(140)))”" }.joined(separator: " ")
+            history.append("Round \(round): \(applied.joined(separator: "; ")) → goal \(Int(b.score))%, control \(Int(b.control))% — \(keep ? "KEPT" : "rejected"). Still failing, e.g. \(sample)")
+            emit(.ai(String(format: "Round %d: goal tests %.0f%%, control %.0f%% (%@) — %@.", round, b.score, b.control, b.label, keep ? "kept" : "rejected")))
             if keep {
-                run.best = score; run.bestControl = control
+                run.best = b.score; run.bestControl = b.control
                 if let old = bestDir { try? fm.removeItem(at: old) }
-                bestDir = out
-            } else { try? fm.removeItem(at: out) }
+                bestDir = b.dir
+            } else { try? fm.removeItem(at: b.dir) }
         }
 
         if let bestDir {

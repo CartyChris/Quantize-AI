@@ -92,10 +92,11 @@ struct ToolServerSettings: View {
             }
             Section("Add a server") {
                 TextField("Name", text: $name, prompt: Text("files"))
-                TextField("Command", text: $command, prompt: Text("npx -y @modelcontextprotocol/server-filesystem ~/Documents")).font(.system(size: 12, design: .monospaced))
+                TextField("Command or URL", text: $command, prompt: Text("npx -y @modelcontextprotocol/server-filesystem ~/Documents   or   https://…/mcp")).font(.system(size: 12, design: .monospaced))
                 HStack {
                     Button("Add") {
-                        let parts = MCPServerConfig.split(command).map { ($0 as NSString).expandingTildeInPath }
+                        let trimmed = command.trimmingCharacters(in: .whitespaces)
+                        let parts = trimmed.lowercased().hasPrefix("http") ? [trimmed] : MCPServerConfig.split(command).map { ($0 as NSString).expandingTildeInPath }
                         guard let exe = parts.first else { return }
                         let c = MCPServerConfig(name: clean(name.isEmpty ? (exe as NSString).lastPathComponent : name), command: exe, args: Array(parts.dropFirst()))
                         store.servers.append(c); name = ""; command = ""

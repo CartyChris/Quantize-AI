@@ -1,0 +1,14 @@
+[    3s] AI: Memory plan: About 7 GB of 20 GB available.
+[    3s] == Exam before training (60 held-out problems)
+[   89s] EXAM Before: 4/60 = 6.7%  tests 27.0%  by skill: algorithms 1/6, classes 0/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 1/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 1/5, text 0/2
+[   89s] AI: Starting point: 4 of 60 exam problems solved (7%).
+[   89s] == Round 1 · the student attempts 374 exercises
+[  625s] AI: Round 1: the student got 21% of its attempts right and solved 80 of 374 exercises itself; the teacher solved 294 more; 0 stayed unsolved.
+[  625s] == Round 1 · fine-tuning on 374 verified answers
+[  625s]    $ python <project>/Resources/qai_train.py --model ~/Quantize AI Models/Downloads/Qwen2.5-Coder-0.5B-Instruct-4b
+[  846s] == Round 1 · exam after fine-tuning
+[  975s] EXAM Round 1: 2/60 = 3.3%  tests 27.5%  by skill: algorithms 0/6, classes 1/2, dates 0/1, dicts 0/3, dp 0/2, dynamic-programming 0/1, dynamic_programming 0/1, finance 0/4, geometry 0/3, graphs 0/3, intervals 0/1, lists 1/3, math 0/3, matrices 0/2, numbers 0/1, parsing 0/8, records 0/2, recursion 0/1, regex 0/1, scheduling 0/3, simulation 0/2, strings 0/5, text 0/2
+[  975s] AI: Round 1: Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+RESULT exam 6.7% -> 6.7%  fused: none
+round 1: tasks 374 attempts 80/374 self 80 teacher 294 unsolved 0 examples 374 pairs 294 examSFT 3.3 examPref - kept false Exam 3% did not beat 7%, so these weights were set aside; the verified answers stay for the next round.
+exit 0

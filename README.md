@@ -17,13 +17,21 @@ A native macOS app (SwiftUI, Apple silicon, macOS 14+) for shrinking, testing, t
 
 ## Measured results (and what did not work)
 
-These numbers come from the logs in [`docs/evidence`](docs/evidence) and are reproducible with the commands in [AUDIT.md](AUDIT.md).
+These numbers come from the logs in [`docs/evidence`](docs/evidence) and can be reproduced with the commands in [AUDIT.md](AUDIT.md). The student in every row is Qwen2.5-Coder-0.5B-Instruct (4-bit) on this Mac (Apple M4 Pro, 24 GB). The exam has 60 held-out problems: 36 built in, 24 written by Claude, never trained on.
 
-- **Code Gym on a 0.5B model (Qwen2.5-Coder-0.5B-Instruct, 4-bit), teacher Claude: no improvement.** Held-out exam (36 built-in + 24 teacher-written problems): 6.7% before. Five rounds in two runs used 45–374 verified answers each: teacher-written exercises, then 374 MBPP problems where the student solved 81 itself. Every round's exam scored between 0% and 6.7%, never above the starting point, so the exam gate kept the original model each time. The first configuration used a learning rate 10× too high for mlx-lm's LoRA scale and damaged the model (0/60). That was fixed: the default is now 2e-5 and training answers are compacted to one sentence plus code. Larger students (1.5B+) were not tested.
-- **Weight-space programming on the same 0.5B model:** goal "stop starting replies with filler like 'Certainly!'". The goal tests went from 70% to 80% with control tests unchanged (50% → 50%). Of the 3 programs, 1 was kept: it scaled the output rows of the filler tokens to 0.2. This is a modest, real result on a small test set.
-- **No cut-offs:** against a server capped at 40 tokens per reply, the API path kept continuing and returned 2,175 words. It stops if the model starts repeating itself.
-- **Coding exam integrity:** `scripts/validate_exam.py` checks that every reference solution passes and an empty stub fails, and prints `VALID 36/36`.
-- **Earlier versions** (see CHANGELOG): a 0.5B student went from 4/30 to 30/30 on unseen *synthetic* pipeline tasks (an easy, narrow distribution), the 3D scenes cost 0.4–4.4 ms of GPU per frame on an M4 Pro, and a 6-of-8 sparse conversion of a 135M model raised perplexity from 19.6 to 39.8.
+| What | Problems solved | Hidden tests passed |
+|---|---|---|
+| Plain answers (greedy) | 4 / 60 (6.7%) | 27.0% |
+| **Behaviour voting, 6 samples (no training)** | **5 / 60 (8.3%)** | **29.3%** |
+| Code Gym, Claude's exercises, 3 rounds | 2–3 / 60 every round, all rejected by the gate | — |
+| Code Gym, 374 MBPP problems, learning rate 2e-5 | 2–4 / 60, rejected | — |
+| Code Gym, 374 MBPP problems, learning rate 1e-5 | 2 / 60, rejected | 27.5% |
+
+- **Fine-tuning did not improve this 0.5B student** in any of five configurations. The gate kept the original model each time, so no worse model was ever saved. Larger students (1.5B and up) were not tested here. The first configuration's learning rate (1e-4) was too high and damaged the model; the default is now gentler.
+- **Behaviour voting gave a modest real gain** with no training: one more problem solved and 2.3 more points of hidden tests passed. It's available in Chat as "Pick Code by What It Does".
+- **Weight-space programming** (goal: "stop starting replies with filler like 'Certainly!'") went 70% → 80% in the first run and 60% → 70% in the second, with control tests unchanged both times (tests are rewritten each run). In run 2 the winning edit came from the new strength sweep: Claude's own strength changed nothing, and 1.5× of it worked.
+- **No cut-offs:** against a server capped at 40 tokens per reply, the API path kept continuing and returned 2,175 words.
+- **Self-tests:** `qai selftest` checks the trace warnings (each with a positive and a negative case) and the partial-credit grader. `scripts/validate_exam.py` prints `VALID 36/36`.
 
 ## Requirements and build
 
@@ -32,7 +40,7 @@ These numbers come from the logs in [`docs/evidence`](docs/evidence) and are rep
 
 ```bash
 scripts/build_engines.sh          # builds llama.cpp tools from source into Resources/bin, fetches uv
-scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.3.0.dmg
+scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.4.0.dmg
 ```
 
 The release DMG is ad-hoc signed, not notarized. On first launch, right-click the app and choose Open.

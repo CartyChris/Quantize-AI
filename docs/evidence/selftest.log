@@ -1,0 +1,9 @@
+PASS circular fires on a repeated step
+PASS circular quiet on varied steps
+PASS empty fires on a blank answer
+PASS empty quiet on real answers
+PASS context-drop fires
+PASS context-drop quiet on growth
+PASS error-cascade fires at 3
+PASS error-cascade quiet at 1
+PASS partial credit counts 2 of 3 asserts (got 2/3)

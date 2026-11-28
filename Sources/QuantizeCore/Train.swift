@@ -44,6 +44,9 @@ public struct EvalItem: Codable, Hashable, Sendable, Identifiable {
     public var notes: String?
     /// Result of actually running the answer, when the task has an executable check.
     public var passed: Bool?
+    /// Hidden tests passed out of the total, for partial credit.
+    public var testsPassed: Int?
+    public var testsTotal: Int?
 }
 
 public struct EvalSummary: Codable, Hashable, Sendable {
@@ -53,6 +56,11 @@ public struct EvalSummary: Codable, Hashable, Sendable {
     public var tokensPerSecond: Double?
     /// How many answers were really executed, and how many worked.
     public var executed: Int { items.filter { $0.passed != nil }.count }
+    /// Share of all hidden tests passed (0–100): moves when answers get closer, long before whole problems flip.
+    public var testShare: Double? {
+        let total = items.compactMap(\.testsTotal).reduce(0, +)
+        return total == 0 ? nil : Double(items.compactMap(\.testsPassed).reduce(0, +)) / Double(total) * 100
+    }
     public var working: Int { items.filter { $0.passed == true }.count }
 }
 
@@ -768,6 +776,12 @@ public enum AgentRunner {
 
     /// A plain JSON tool loop, so it works with every provider — CLIs included.
     public static func run(ai: AIClient, goal: String, tools: [AgentTool], context: String, maxSteps: Int = 12, onStep: @escaping @Sendable (AgentStep) -> Void) async throws -> String {
+        try await Tracer.span("Agent: " + String(goal.prefix(60)), kind: .run, input: goal, output: { $0 }) {
+            try await runUntraced(ai: ai, goal: goal, tools: tools, context: context, maxSteps: maxSteps, onStep: onStep)
+        }
+    }
+
+    static func runUntraced(ai: AIClient, goal: String, tools: [AgentTool], context: String, maxSteps: Int, onStep: @escaping @Sendable (AgentStep) -> Void) async throws -> String {
         let toolList = tools.map { "- \($0.name) \($0.args) — \($0.summary)" }.joined(separator: "\n")
         let system = """
         You are the operator of Quantize AI, a macOS studio for quantizing, editing, training and running local language models. You act for the user by calling the app's tools, one per turn, until the goal is done.
@@ -807,7 +821,10 @@ public enum AgentRunner {
             let argText = (try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             onStep(AgentStep(.tool, name, argText))
             var result: String
-            do { result = try await tool.run(args) }
+            do {
+                let input = (try? JSONSerialization.data(withJSONObject: args)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                result = try await Tracer.span(tool.name, kind: .tool, input: input, output: { $0 }) { try await tool.run(args) }
+            }
             catch is CancellationError { throw CancellationError() }
             catch { result = "ERROR: \(error.localizedDescription)" }
             onStep(AgentStep(result.hasPrefix("ERROR") ? .error : .result, name, result))

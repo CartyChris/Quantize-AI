@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+- **Brain tab fix:** the Knowledge and Notes tabs no longer blank the whole window. Their intro text was forced to its full height, and SwiftUI measures minimum sizes at near-zero width, so the text claimed thousands of points and pushed everything off screen.
+- **Finer coding scores:** the exam now also reports the share of individual hidden tests passed, using `ast` to run each top-level assert on its own. The round gate accepts more problems solved, or an equal count plus at least 3 more points of hidden tests passed. It never accepts fewer problems solved.
+- **Behaviour voting ("Pick Code by What It Does"):** several samples run on the same example inputs, and the answer whose behaviour most samples share wins. It's available in Chat (Best of 4 or 8) and on the exam (`qai gym --exam-only --vote 6`).
+- **Training data stays in the student's own voice:** when the student solved anything itself, teacher and reference answers are capped at a set share of the training set (default 50%).
+- **Weight-space programming strength sweep:** the AI chooses what to edit, and the harness also tries the edit at half and 1.5× strength and keeps the best.
+- **Tracing:** every AI, local-model and tool call is a span. Activity → Traces shows a tree per run, with local warnings for circular steps, empty answers, lost context, error cascades and runaway depth. `qai selftest` checks each warning with a positive and a negative case.
+- **MCP over HTTP:** handles the streamable transport with session IDs and SSE replies, alongside local stdio servers.
+
 ## 1.3.0
 - **Code Gym**, a verified coding training loop:
   - The teacher writes exercises with hidden tests, and they are validated: the reference must pass and an empty stub must fail.

@@ -55,10 +55,24 @@ public final class MCPClient: @unchecked Sendable {
     private var dead: String?
     public private(set) var serverName = ""
 
+    // Streamable HTTP transport: used when the "command" is an http(s) URL.
+    private var httpURL: URL?
+    private var httpHeaders: [String: String] = [:]
+    private var sessionID: String?
+
     public init(_ c: MCPServerConfig) { config = c }
     deinit { stop() }
 
     public func start(env extra: [String: String] = [:], timeout: Double = 30) async throws {
+        if let u = URL(string: config.command), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
+            httpURL = u
+            // Environment entries become request headers (for example Authorization: Bearer …), kept in the Keychain.
+            httpHeaders = extra
+            let r = try await call("initialize", ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "Quantize AI", "version": "1.4.0"]], timeout: timeout)
+            serverName = ((r["serverInfo"] as? [String: Any])?["name"] as? String) ?? config.name
+            _ = try? await http(["jsonrpc": "2.0", "method": "notifications/initialized"], timeout: timeout)
+            return
+        }
         guard let exe = config.command.contains("/") ? URL(fileURLWithPath: (config.command as NSString).expandingTildeInPath) : ToolLocator.find(config.command), FileManager.default.isExecutableFile(atPath: exe.path) else { throw QAIError("“\(config.command)” was not found. Give its full path, or install it.") }
         process.executableURL = exe; process.arguments = config.args
         var env = ToolLocator.environment(); extra.forEach { env[$0] = $1 }
@@ -134,7 +148,42 @@ public final class MCPClient: @unchecked Sendable {
         try stdin.fileHandleForWriting.write(contentsOf: d)
     }
 
+    /// One JSON-RPC message over HTTP. The reply is JSON or a server-sent-event stream; for SSE the last data line is the answer.
+    private func http(_ body: [String: Any], timeout: Double) async throws -> [String: Any]? {
+        guard let url = httpURL else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue("2025-06-18", forHTTPHeaderField: "MCP-Protocol-Version")
+        if let sid = lock.withLock({ sessionID }) { req.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id") }
+        for (k, v) in httpHeaders { req.setValue(v, forHTTPHeaderField: k) }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let h = resp as? HTTPURLResponse
+        if let sid = h?.value(forHTTPHeaderField: "Mcp-Session-Id") { lock.withLock { sessionID = sid } }
+        guard let status = h?.statusCode, (200..<300).contains(status) else {
+            throw QAIError("\(config.name) answered HTTP \(h?.statusCode ?? 0): " + String(decoding: data.prefix(300), as: UTF8.self))
+        }
+        if status == 202 || data.isEmpty { return [:] }      // notifications are accepted with no body
+        var text = String(decoding: data, as: UTF8.self)
+        if text.range(of: #"(?m)^\s*(event|data):"#, options: .regularExpression) != nil,
+           let last = text.components(separatedBy: "\n").filter({ $0.hasPrefix("data:") }).last {
+            text = String(last.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+        }
+        guard let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+            throw QAIError("\(config.name) did not answer with JSON-RPC (\(text.prefix(120))).")
+        }
+        return o
+    }
+
     private func call(_ method: String, _ params: [String: Any], timeout: Double) async throws -> [String: Any] {
+        if httpURL != nil {
+            let id = lock.withLock { () -> Int in defer { nextID += 1 }; return nextID }
+            guard let o = try await http(["jsonrpc": "2.0", "id": id, "method": method, "params": params], timeout: timeout) else { return [:] }
+            if let e = o["error"] as? [String: Any] { throw QAIError((e["message"] as? String) ?? "The server reported an error.") }
+            return (o["result"] as? [String: Any]) ?? [:]
+        }
         let id = lock.withLock { () -> Int in defer { nextID += 1 }; return nextID }
         let bomb = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1e9))

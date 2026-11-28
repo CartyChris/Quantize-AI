@@ -407,7 +407,7 @@ struct RunRow: View {
 
 struct BrainView: View {
     @Environment(AppModel.self) private var app
-    @State private var tab = "traces"
+    @State private var tab = CommandLine.arguments.firstIndex(of: "--brain-tab").flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil } ?? "traces"
     @State private var filter = "all"
     @State private var openTrace: String?
 
@@ -512,16 +512,16 @@ struct BrainView: View {
         @Bindable var app = app
         return VStack(alignment: .leading, spacing: 10) {
             Text("Everything written here is sent along with every AI request in this app, next to your machine profile. Runs add their own lessons automatically; edit or add anything you want your AI to remember.")
-                .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12.5)).foregroundStyle(.secondary)
             TextEditor(text: $t.notes).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(10)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.fill))
             HStack {
-                Toggle("Share these notes with the AI", isOn: $app.shareBrainNotes).toggleStyle(.switch).controlSize(.small)
+                Toggle("Share these notes with the AI", isOn: $app.shareBrainNotes)
                 Spacer()
                 Button { t.saveNotes(); app.flash("Notes saved") } label: { Label("Save", systemImage: "checkmark") }.buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding(24).frame(maxWidth: 900).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Theme.pane)
+        .padding(24).frame(maxWidth: 900).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).background(Theme.pane)
     }
 }
 
@@ -537,7 +537,7 @@ struct KnowledgePane: View {
         @Bindable var chat = app.chat
         VStack(alignment: .leading, spacing: 14) {
             Text("Files here can be searched by every model. Turn on “Use My Knowledge Files” in Chat and the most relevant passages are added to your message — all on this Mac, with nothing uploaded unless you send it to a cloud AI yourself.")
-                .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12.5)).foregroundStyle(.secondary)
             HStack {
                 Button { add() } label: { Label("Add Files…", systemImage: "plus") }.buttonStyle(SoftButtonStyle(tint: Theme.accent))
                 Toggle("Use in Chat", isOn: $chat.useKnowledge).toggleStyle(.switch).controlSize(.small)
@@ -558,7 +558,7 @@ struct KnowledgePane: View {
                 }
             }
         }
-        .padding(24).frame(maxWidth: 900).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Theme.pane)
+        .padding(24).frame(maxWidth: 900).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).background(Theme.pane)
         .emptyState(files.isEmpty && hits.isEmpty, "No knowledge files yet", symbol: "books.vertical", "Add notes, documentation, PDFs or source code. You can also drop files anywhere here.") { Button("Add Files…") { add() }.buttonStyle(SoftButtonStyle(tint: Theme.accent)) }
         .onAppear(perform: refresh)
         .dropDestination(for: URL.self) { u, _ in copy(u); return true }
@@ -606,6 +606,8 @@ struct GymSettings: View {
                 HStack(spacing: 6) { Text("Blocks trained"); TextField("", value: $t.gym.train.numLayers, format: .number).textFieldStyle(.roundedBorder).frame(width: 46) }
                 HStack(spacing: 6) { Text("Batch"); TextField("", value: $t.gym.train.batchSize, format: .number).textFieldStyle(.roundedBorder).frame(width: 40) }
                 HStack(spacing: 6) { Text("Max length"); TextField("", value: $t.gym.train.maxSeqLength, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 60) }
+                Picker("Teacher share", selection: $t.gym.teacherShare) { Text("25%").tag(0.25); Text("50%").tag(0.5); Text("75%").tag(0.75); Text("All").tag(1.0) }.frame(width: 190)
+                    .help("When the student has correct answers of its own, at most this share of the training set comes from the teacher or references. Its own answers change it least.")
                 Toggle("4-bit copy when needed", isOn: $t.gym.autoQLoRA).toggleStyle(.switch).controlSize(.small).help("Large models train on a 4-bit copy (QLoRA) so they fit in memory.")
             }
             Label("Gains depend on the student. In our own tests a 0.5B model did not improve on the held-out exam in any of three set-ups (the exam gate kept the original each time). Start with a 1.5B model or larger, and keep the gate on.", systemImage: "chart.line.uptrend.xyaxis")
@@ -667,7 +669,7 @@ struct GymRoundsTable: View {
             Text("Rounds").sectionTitle()
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow {
-                    ForEach(["Round", "Attempts right", "Solved itself", "Teacher or reference", "Unsolved", "Verified set", "Exam (fine-tune)", "Exam (+ preference)", ""], id: \.self) {
+                    ForEach(["Round", "Attempts right", "Solved itself", "Teacher or reference", "Unsolved", "Verified set", "Exam (fine-tune)", "Exam (+ preference)", "Hidden tests", ""], id: \.self) {
                         Text($0).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
                     }
                 }
@@ -681,6 +683,7 @@ struct GymRoundsTable: View {
                         Text("\(r.examples) · \(r.pairs) pairs")
                         Text(r.examSFT.map { String(format: "%.0f%%", $0) } ?? "—")
                         Text(r.examPrefs.map { String(format: "%.0f%%", $0) } ?? "—")
+                        Text(r.examTests.map { String(format: "%.0f%%", $0) } ?? "—")
                         Chip(text: r.kept ? "Kept" : "Set aside", symbol: r.kept ? "checkmark" : "arrow.uturn.left", tint: r.kept ? Theme.fit(.comfortable) : .secondary)
                     }
                     .font(.system(size: 12)).monospacedDigit()

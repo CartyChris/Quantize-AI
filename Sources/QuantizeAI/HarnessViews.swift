@@ -350,6 +350,7 @@ struct ChatView: View {
                 Button { let p = NSOpenPanel(); p.allowsMultipleSelection = true; if p.runModal() == .OK { chat.attach(p.urls) } } label: { Label("Attach Files…", systemImage: "paperclip") }
                 Toggle(isOn: $chat.useKnowledge) { Label("Use My Knowledge Files", systemImage: "books.vertical") }
                 Toggle(isOn: $chat.runCode) { Label("Run Python Code to Check It", systemImage: "play.circle") }
+                Picker(selection: $chat.bestOf) { Text("Off").tag(1); Text("Best of 4").tag(4); Text("Best of 8").tag(8) } label: { Label("Pick Code by What It Does", systemImage: "checkmark.seal") }
                 Picker("Thinking", selection: $chat.thinking) { ForEach(ChatStore.Thinking.allCases) { Text($0.rawValue).tag($0) } }
             } label: { Image(systemName: "plus.circle").font(.system(size: 20)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.bottom, 5)
@@ -417,6 +418,8 @@ struct MessageRow: View {
                     case "ran": Chip(text: "Code runs without crashing", symbol: "checkmark", tint: Theme.fit(.comfortable))
                     case "fixed": Chip(text: "Runs now: fixed after an automatic check", symbol: "wrench.and.screwdriver", tint: Theme.fit(.comfortable))
                     case "failed": Chip(text: "Code still crashes when run", symbol: "xmark", tint: Theme.fit(.tight))
+                    case "voted": Chip(text: "Replaced by the answer most samples agreed with when run", symbol: "checkmark.seal", tint: Theme.fit(.comfortable))
+                    case "vote-kept": Chip(text: "Most samples agreed with this answer when run", symbol: "checkmark.seal", tint: Theme.fit(.comfortable))
                     default: EmptyView()
                     }
                     if let e = item.error { Label(e, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Theme.fit(.tooBig)) }
@@ -645,6 +648,84 @@ struct CompareCard: View {
 // MARK: - Activity
 
 struct ActivityView: View {
+    @AppStorage("activity.tab") private var tab = "log"
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) { Text("Log").tag("log"); Text("Traces").tag("traces") }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 220).padding(.vertical, 8)
+            if tab == "traces" { TracesView() } else { ActivityLogView() }
+        }
+    }
+}
+
+/// Every AI, local-model and tool call as a tree per run, with warnings worked out locally (no extra model calls).
+struct TracesView: View {
+    @State private var open: Set<Int> = []
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+            let roots = Array(Tracer.tree(Tracer.shared.snapshot()).prefix(40))
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(roots) { root in
+                        VStack(alignment: .leading, spacing: 4) {
+                            // Warnings go above the tree, where they cannot be missed.
+                            ForEach(Tracer.flags(root), id: \.self) { f in
+                                Label(f.message, systemImage: f.severity == .high ? "exclamationmark.triangle.fill" : "exclamationmark.circle")
+                                    .font(.system(size: 11.5)).foregroundStyle(f.severity == .high ? Theme.fit(.tooBig) : Theme.fit(.tight))
+                            }
+                            rows(root, depth: 0)
+                        }
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.fill))
+                    }
+                }
+                .padding(18)
+            }
+            .emptyState(roots.isEmpty, "No traces yet", symbol: "point.3.connected.trianglepath.dotted", "Every AI request, local-model call and tool call made while the app runs appears here as a tree.")
+        }
+        .toolbar {
+            ToolbarItemGroup {
+                Button { save() } label: { Label("Export Traces", systemImage: "square.and.arrow.down") }.help("Save all spans as JSON")
+                Button { Tracer.shared.clear() } label: { Label("Clear Traces", systemImage: "trash") }
+            }
+        }
+    }
+
+    private func rows(_ n: Tracer.Node, depth: Int) -> AnyView {
+        let s = n.span
+        return AnyView(VStack(alignment: .leading, spacing: 3) {
+            Button { if open.contains(s.id) { open.remove(s.id) } else { open.insert(s.id) } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: s.kind == .run ? "flag.fill" : (s.kind == .tool ? "wrench.and.screwdriver" : "sparkles"))
+                        .font(.system(size: 10)).foregroundStyle(s.error != nil ? Theme.fit(.tooBig) : Theme.accent).frame(width: 14)
+                    Text(s.name).font(.system(size: 12, weight: depth == 0 ? .semibold : .regular)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let e = s.error { Text(e).font(.system(size: 10.5)).foregroundStyle(Theme.fit(.tooBig)).lineLimit(1) }
+                    Text(s.ms.map { $0 >= 1000 ? String(format: "%.1fs", Double($0) / 1000) : "\($0) ms" } ?? "running…").foregroundStyle(.secondary)
+                    Text("\(s.inChars.formatted()) → \(s.outChars.formatted()) chars").foregroundStyle(.tertiary)
+                }
+                .font(.system(size: 11)).monospacedDigit().padding(.leading, CGFloat(depth) * 16).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open.contains(s.id) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !s.input.isEmpty { Text("IN  " + String(s.input.suffix(1200))).foregroundStyle(.secondary) }
+                    if !s.output.isEmpty { Text("OUT " + String(s.output.prefix(1500))) }
+                }
+                .font(.system(size: 10.5, design: .monospaced)).textSelection(.enabled).padding(.leading, CGFloat(depth) * 16 + 20).padding(.vertical, 2)
+            }
+            ForEach(n.children) { rows($0, depth: depth + 1) }
+        })
+    }
+
+    private func save() {
+        let p = NSSavePanel(); p.nameFieldStringValue = "quantize-ai-traces.json"
+        if p.runModal() == .OK, let u = p.url { try? Tracer.shared.export(to: u) }
+    }
+}
+
+struct ActivityLogView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @State private var kind: ConsoleLine.Kind?

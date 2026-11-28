@@ -186,7 +186,14 @@ public struct AIClient: Sendable {
         }
     }
 
+    /// Every AI request in the app passes through here, so this one place traces them all.
     public func complete(system rawSystem: String, prompt: String) async throws -> String {
+        try await Tracer.span(config.kind.title, kind: .llm, input: rawSystem + "\n\n" + prompt, output: { $0 }) {
+            try await completeUntraced(system: rawSystem, prompt: prompt)
+        }
+    }
+
+    private func completeUntraced(system rawSystem: String, prompt: String) async throws -> String {
         let system = rawSystem + AIContext.suffix
         let text: String
         switch config.kind {

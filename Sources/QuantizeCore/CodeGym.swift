@@ -44,6 +44,8 @@ public struct GymConfig: Codable, Hashable, Sendable {
     /// off | orpo | dpo
     public var preference = "orpo"
     public var useExam = true
+    /// Largest share of the training set that may come from the teacher or references when the student has its own correct answers.
+    public var teacherShare = 0.5
     /// Extra held-out problems the teacher writes once (never trained on).
     public var teacherExam = 24
     public var fuse = true
@@ -71,6 +73,8 @@ public struct GymRound: Codable, Hashable, Sendable, Identifiable {
     public var pairs = 0
     public var examSFT: Double?
     public var examPrefs: Double?
+    /// Share of hidden exam tests passed by the round's best candidate.
+    public var examTests: Double?
     public var kept = false
     public var note = ""
     public init(round: Int) { self.round = round }
@@ -299,22 +303,125 @@ public enum CodeGym {
 
     // MARK: Student
 
-    static func ask(_ server: ModelServer, _ prompt: String, temperature: Double, seed: Int, maxTokens: Int) async throws -> String {
+    static func ask(_ server: ModelServer, _ prompt: String, temperature: Double, seed: Int, maxTokens: Int, system: String = CodeGym.system) async throws -> String {
         var p = ChatParams(temperature: temperature, topP: temperature == 0 ? 1 : 0.95, maxTokens: maxTokens, seed: seed)
         p.thinking = false
         return try await ChatClient.complete(server: server, messages: [ChatMessage(role: "system", content: system), ChatMessage(role: "user", content: prompt)], params: p).text
     }
 
     /// Greedy pass@1 on held-out tasks: one answer each, executed against its hidden tests.
-    public static func runExam(server: ModelServer, tasks: [CodeTask], phase: String, maxTokens: Int, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> EvalSummary {
+    /// Runs every top-level assert of a test on its own, so an answer gets credit for each check it passes.
+    static func partialHarness(_ tests: String) -> String {
+        """
+        import ast as __a
+        __n = __k = 0
+        for __node in __a.parse(\(String(reflecting: tests))).body:
+            __code = compile(__a.Module([__node], []), "<tests>", "exec")
+            if isinstance(__node, __a.Assert):
+                __n += 1
+                try:
+                    exec(__code, globals()); __k += 1
+                except Exception:
+                    pass
+            else:
+                try:
+                    exec(__code, globals())
+                except Exception:
+                    pass
+        print("QAI_TESTS %d/%d" % (__k, __n))
+        """
+    }
+
+    public static func gradeForTest(_ answer: String, _ t: CodeTask) async -> (Int, Int)? { await grade(answer, t).map { ($0.0, $0.1) } }
+
+    /// (passed, total) hidden tests for an answer; nil when it cannot run at all.
+    static func grade(_ answer: String, _ t: CodeTask) async -> (Int, Int, String)? {
+        guard let o = await CodeCheck.run(answer: answer, test: partialHarness(t.tests), language: "python") else { return nil }
+        guard o.passed, let r = o.output.range(of: #"QAI_TESTS (\d+)/(\d+)"#, options: .regularExpression) else { return (0, max(1, t.tests.components(separatedBy: "assert").count - 1), o.output) }
+        let nums = o.output[r].dropFirst(10).split(separator: "/").compactMap { Int($0) }
+        return nums.count == 2 ? (nums[0], nums[1], "") : nil
+    }
+
+    /// Several samples, judged by what they DO: each runs on the same example calls, and the answer whose behaviour the most samples
+    /// share wins. Picking by agreement in behaviour rather than wording avoids reinforcing a confidently wrong answer.
+    public static func votedAnswer(server: ModelServer, task t: CodeTask, samples n: Int, maxTokens: Int, first: String? = nil, system: String = CodeGym.system, entryFromAnswer: Bool = false) async throws -> String {
+        let greedy: String
+        if let first { greedy = first } else { greedy = try await ask(server, t.prompt, temperature: 0, seed: 7, maxTokens: maxTokens) }
+        guard n > 1, entryFromAnswer || t.prompt.contains("def \(t.entry)") || t.prompt.contains("`\(t.entry)(") || t.prompt.contains(" \(t.entry)(") else { return greedy }
+        // The model proposes inputs; the tests stay hidden.
+        var p = ChatParams(temperature: 0, topP: 1, maxTokens: 300, seed: 11); p.thinking = false
+        let callText = try await ChatClient.complete(server: server, messages: [ChatMessage(role: "user", content: "\(t.prompt)\n\nDo not solve it. Write 6 different example calls to \(t.entry), including edge cases, one Python expression per line, nothing else.")], params: p).text
+        let calls = Array(Set(callText.components(separatedBy: "\n").compactMap { exampleCall($0, entry: t.entry) })).sorted().prefix(6)
+        guard calls.count >= 2 else { return greedy }
+        var candidates = [greedy]
+        for k in 1..<n { candidates.append(try await ask(server, t.prompt, temperature: 0.8, seed: 500 + k, maxTokens: maxTokens, system: system)) }
+        let probe = """
+        import json as __j
+        __out = []
+        for __c in \(String(reflecting: Array(calls))):
+            try:
+                __out.append(repr(eval(__c)))
+            except Exception as __e:
+                __out.append("ERR:" + type(__e).__name__)
+        print("QAI_SIG " + __j.dumps(__out))
+        """
+        var groups: [String: [Int]] = [:]
+        for (i, c) in candidates.enumerated() {
+            guard let o = await CodeCheck.run(answer: c, test: probe, language: "python", timeout: 6), o.passed, let r = o.output.range(of: "QAI_SIG ") else { continue }
+            let sig = String(o.output[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if sig.components(separatedBy: "ERR:").count - 1 == calls.count { continue }      // crashes on every input
+            groups[sig, default: []].append(i)
+        }
+        // Largest group wins; ties go to the group with fewer errors, then to the greedy answer.
+        let best = groups.max { a, b in
+            if a.value.count != b.value.count { return a.value.count < b.value.count }
+            let ea = a.key.components(separatedBy: "ERR:").count, eb = b.key.components(separatedBy: "ERR:").count
+            if ea != eb { return ea > eb }
+            return !b.value.contains(0) && a.value.contains(0) ? false : b.value.contains(0)
+        }
+        return best.map { candidates[$0.value.contains(0) ? 0 : $0.value[0]] } ?? greedy
+    }
+
+    /// Pulls `entry(...)` out of a line however the model dressed it: numbering, `>>>`, print(...), assignment or a trailing comment.
+    static func exampleCall(_ line: String, entry: String) -> String? {
+        guard let start = line.range(of: entry + "(") else { return nil }
+        var depth = 0, end: String.Index?
+        for i in line[start.lowerBound...].indices {
+            let c = line[i]
+            if c == "(" || c == "[" || c == "{" { depth += 1 }
+            if c == ")" || c == "]" || c == "}" { depth -= 1; if depth == 0 { end = i; break } }
+        }
+        guard let end else { return nil }
+        return String(line[start.lowerBound...end])
+    }
+
+    /// The first function an answer defines (Chat has no task spec, so the answer names the entry point).
+    public static func entryPoint(in answer: String) -> String? {
+        guard let code = CodeCheck.extractCode(answer, languages: ["python", "py", "python3"]),
+              let r = code.range(of: #"(?m)^def\s+([A-Za-z_]\w*)"#, options: .regularExpression) else { return nil }
+        return String(code[r].dropFirst(4)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The harness's verdict, from measured results only. More problems solved wins; at an equal count, a rise of at least
+    /// 3 points in hidden tests passed wins (finer progress on a small exam). Fewer problems solved never wins.
+    public static func improves(_ a: EvalSummary, over b: EvalSummary) -> Bool {
+        if a.working != b.working { return a.working > b.working }
+        return (a.testShare ?? 0) >= (b.testShare ?? 0) + 3
+    }
+
+    /// Pass@1 on held-out tasks (greedy, or behaviour-voted over `vote` samples), with partial credit per hidden test.
+    public static func runExam(server: ModelServer, tasks: [CodeTask], phase: String, maxTokens: Int, vote: Int = 1, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> EvalSummary {
         var items: [EvalItem] = []
         for (i, t) in tasks.enumerated() {
             try Task.checkCancellation()
             emit(.progress(Double(i) / Double(max(1, tasks.count)), "\(phase): exam question \(i + 1) of \(tasks.count)"))
-            let a = try await ask(server, t.prompt, temperature: 0, seed: 7, maxTokens: maxTokens)
-            let o = await CodeCheck.run(answer: a, test: t.tests, language: "python")
-            let ok = o?.passed ?? false
-            items.append(EvalItem(traceID: t.id, skill: t.skill, prompt: t.prompt, answer: a, score: ok ? 10 : 0, notes: ok ? "✓ passed the hidden tests" : "✗ " + String((o?.output ?? "could not run").split(separator: "\n").last ?? "failed"), passed: ok))
+            let a = vote > 1 ? try await votedAnswer(server: server, task: t, samples: vote, maxTokens: maxTokens) : try await ask(server, t.prompt, temperature: 0, seed: 7, maxTokens: maxTokens)
+            let g = await grade(a, t)
+            let ok = g.map { $0.0 == $0.1 && $0.1 > 0 } ?? false
+            var item = EvalItem(traceID: t.id, skill: t.skill, prompt: t.prompt, answer: a, score: ok ? 10 : 0,
+                                notes: ok ? "✓ passed the hidden tests" : (g.map { "✗ passed \($0.0) of \($0.1) hidden tests" } ?? "✗ could not run"), passed: ok)
+            item.testsPassed = g?.0; item.testsTotal = g?.1
+            items.append(item)
         }
         let s = EvalSummary(score: items.isEmpty ? 0 : Double(items.filter { $0.passed == true }.count) / Double(items.count) * 100, items: items)
         emit(.eval(s, phase: phase))
@@ -433,6 +540,13 @@ public enum CodeGym {
 
     public static func run(student source: SourceModel, teachers: [AIClient], brain: Brain, dataset: DatasetInfo, config: GymConfig, outputRoot: URL,
                            budgetGB: Double, customPython: String? = nil, extraExam: [CodeTask] = [], emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> TrainRun {
+        try await Tracer.span("Code Gym: " + source.name, kind: .run, output: { String(format: "exam %.1f%% → %.1f%%", $0.baseline?.score ?? 0, $0.after?.score ?? 0) }) {
+            try await runUntraced(student: source, teachers: teachers, brain: brain, dataset: dataset, config: config, outputRoot: outputRoot, budgetGB: budgetGB, customPython: customPython, extraExam: extraExam, emit: emit)
+        }
+    }
+
+    static func runUntraced(student source: SourceModel, teachers: [AIClient], brain: Brain, dataset: DatasetInfo, config: GymConfig, outputRoot: URL,
+                            budgetGB: Double, customPython: String?, extraExam: [CodeTask], emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> TrainRun {
         guard source.format != .gguf else {
             throw QAIError("Training changes weights, so it needs the model's MLX or Safetensors version. Find it in Discover (search the same name with MLX), then train that and quantize the result.")
         }
@@ -598,7 +712,15 @@ public enum CodeGym {
                     if let old = byPrompt[t.prompt], old.source.hasPrefix("self"), !t.source.hasPrefix("self") { continue }
                     byPrompt[t.prompt] = t
                 }
-                let verified = Array(byPrompt.values)
+                var verified = Array(byPrompt.values)
+                // Keep the data mostly in the student's own voice: answers it wrote itself shift it least. Teacher and reference
+                // answers are capped at teacherShare of the set whenever the student has solved anything on its own.
+                let own = verified.filter { $0.source.hasPrefix("self") }, other = verified.filter { !$0.source.hasPrefix("self") }
+                if !own.isEmpty, config.teacherShare < 1 {
+                    let cap = Int(Double(own.count) * config.teacherShare / max(0.01, 1 - config.teacherShare))
+                    verified = own + Array(other.shuffled().prefix(cap))
+                    if other.count > cap { emit(.log("Training on \(own.count) of the student's own answers and \(cap) of \(other.count) teacher/reference answers (teacher share \(Int(config.teacherShare * 100))%).")) }
+                }
                 info.examples = verified.count
                 guard verified.count >= 4 else { info.note = "Too few verified answers to train on yet."; run.gym?.append(info); brain.save(run); emit(.round(info)); continue }
                 emit(.stage("Round \(round) · fine-tuning on \(verified.count) verified answers"))
@@ -626,13 +748,14 @@ public enum CodeGym {
                     if await runPreferences(python: rt.python, model: student.url, layers: student.layerCount, pairs: pd, from: sft, adapter: pa, method: config.preference, count: allPairs, config: config.train, emit: emit) {
                         let afterP = try await withStudent(pa) { try await runExam(server: $0, tasks: exam, phase: "Round \(round) + \(config.preference.uppercased())", maxTokens: config.maxTokens, emit: emit) }
                         info.examPrefs = afterP.score
-                        if afterP.score > afterSFT.score { candidate = (pa, afterP) }
+                        if improves(afterP, over: afterSFT) { candidate = (pa, afterP) }
                         else { emit(.ai(String(format: "Preference training scored %.0f%% vs %.0f%% without it, so this round keeps the plain fine-tune.", afterP.score, afterSFT.score))) }
                     }
                 }
 
                 // 6. Keep the round only if the held-out exam improved.
-                if candidate.1.score > best.score {
+                info.examTests = candidate.1.testShare
+                if improves(candidate.1, over: best) {
                     info.kept = true
                     emit(.ai(String(format: "Round %d raised the exam from %.0f%% to %.0f%%. Keeping it.", round, best.score, candidate.1.score)))
                     best = candidate.1; bestAdapter = candidate.0

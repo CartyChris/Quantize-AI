@@ -726,6 +726,8 @@ final class ChatStore {
     var useKnowledge: Bool { didSet { save("chat.know", useKnowledge) } }
     /// Run the Python in each reply (sandboxed) and have the model fix it when it crashes.
     var runCode: Bool { didSet { save("chat.runCode", runCode) } }
+    /// 1 = off. Otherwise a reply with a Python function is re-sampled this many times and the answer whose behaviour most samples share wins.
+    var bestOf: Int { didSet { save("chat.bestOf", bestOf) } }
     @ObservationIgnored private var repairs = 0
     var draftPath: String { didSet { save("chat.draft", draftPath) } }
     var cpuMoeLayers: Int { didSet { save("chat.ncmoe", cpuMoeLayers) } }
@@ -751,6 +753,7 @@ final class ChatStore {
         thinking = Thinking(rawValue: d.string(forKey: "chat.think") ?? "") ?? .auto
         autoContinue = d.object(forKey: "chat.auto") as? Bool ?? true
         runCode = d.bool(forKey: "chat.runCode")
+        bestOf = d.object(forKey: "chat.bestOf") as? Int ?? 1
         maxContinues = d.object(forKey: "chat.continues") as? Int ?? 0
         useKnowledge = d.bool(forKey: "chat.know")
         draftPath = d.string(forKey: "chat.draft") ?? ""
@@ -981,6 +984,19 @@ final class ChatStore {
             if let i = at() {
                 messages[i].streaming = false
                 if let html = Self.html(in: messages[i].content) { previewHTML = html }
+            }
+            // Best of N: re-sample and keep the answer whose behaviour most samples agree on.
+            if bestOf > 1, !Task.isCancelled, let i = at(), messages[i].error == nil, let entry = CodeGym.entryPoint(in: messages[i].content),
+               let question = messages.last(where: { $0.role == "user" && $0.automatic != true }) {
+                app.log("Best of \(bestOf): sampling more answers and comparing what they do.", .info)
+                let task = CodeTask(skill: "chat", entry: entry, prompt: question.sent ?? question.content, tests: "")
+                let sys = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let voted = try? await CodeGym.votedAnswer(server: server, task: task, samples: bestOf, maxTokens: maxTokens > 0 ? maxTokens : 2048,
+                                                             first: messages[i].content, system: sys.isEmpty ? CodeGym.system : sys, entryFromAnswer: true),
+                   let j = at() {
+                    if voted != messages[j].content { messages[j].content = voted; messages[j].check = "voted" }
+                    else if messages[j].check == nil { messages[j].check = "vote-kept" }
+                }
             }
             // Run the reply's Python. A crash goes back to the model, up to twice; problems the model cannot fix (input, files, network, time) do not.
             if runCode, !Task.isCancelled, let i = at(), messages[i].error == nil, CodeCheck.extractCode(messages[i].content, languages: ["python", "py", "python3"]) != nil,

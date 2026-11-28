@@ -261,6 +261,7 @@ Task {
             if let v = flag("--layers").flatMap(Int.init) { cfg.train.numLayers = v }
             cfg.fuse = !has("--no-fuse")
             if let v = flag("--teacher-exam").flatMap(Int.init) { cfg.teacherExam = v }
+            if let v = flag("--teacher-share").flatMap(Double.init) { cfg.teacherShare = v }
             let teachers = [client(flag("--teacher"), model: flag("--teacher-model"))].compactMap { $0 }
             let ds = brain.datasets().first { $0.name == "Code Gym" } ?? brain.createDataset(name: "Code Gym", goal: "Write correct Python code", teacher: teachers.first?.name ?? "")
             let t0 = Date()
@@ -270,7 +271,7 @@ Task {
                 case .stage(let s): print(ts + "== " + s)
                 case .ai(let s): print(ts + "AI: " + s)
                 case .log(let s): print(ts + "   " + s.prefix(300))
-                case .eval(let s, let phase): print(ts + String(format: "EXAM %@: %d/%d = %.1f%%", phase, s.working, s.items.count, s.score) + "  by skill: " + Dictionary(grouping: s.items, by: \.skill).map { "\($0.key) \($0.value.filter { $0.passed == true }.count)/\($0.value.count)" }.sorted().joined(separator: ", "))
+                case .eval(let s, let phase): print(ts + String(format: "EXAM %@: %d/%d = %.1f%%  tests %.1f%%", phase, s.working, s.items.count, s.score, s.testShare ?? -1) + "  by skill: " + Dictionary(grouping: s.items, by: \.skill).map { "\($0.key) \($0.value.filter { $0.passed == true }.count)/\($0.value.count)" }.sorted().joined(separator: ", "))
                 case .progress(_, let s): if has("--verbose") { print(ts + "   " + s) }
                 default: break
                 }
@@ -278,8 +279,8 @@ Task {
             if has("--exam-only") {
                 var o = ModelServer.Options(contextSize: 4096); o.adapterPath = flag("--adapter")
                 let srv = ModelServer(modelURL: m.url, format: .mlx, options: o); try await srv.start()
-                var exam = CodeExam.builtIn(); if let n = flag("--limit").flatMap(Int.init) { exam = Array(exam.prefix(n)) }
-                let r = try await CodeGym.runExam(server: srv, tasks: exam, phase: "exam", maxTokens: cfg.maxTokens, emit: emit); srv.stop()
+                var exam = CodeExam.builtIn() + (flag("--teacher-exam-file").flatMap { try? JSONDecoder().decode([CodeTask].self, from: Data(contentsOf: URL(fileURLWithPath: $0))) } ?? []); if let n = flag("--limit").flatMap(Int.init) { exam = Array(exam.prefix(n)) }
+                let r = try await CodeGym.runExam(server: srv, tasks: exam, phase: "exam", maxTokens: cfg.maxTokens, vote: Int(flag("--vote") ?? "") ?? 1, emit: emit); srv.stop()
                 if has("--dump") { for i in r.items where i.passed != true { print("--- \(i.traceID) \(i.notes ?? "")\n\(i.answer.prefix(600))") } }
                 break
             }
@@ -303,6 +304,39 @@ Task {
             let n = await CodeGym.importTasks(rows: rows, source: "hf:\(args[1])", brain: brain, dataset: ds.id) { e in if case .log(let s) = e { print("LOG", s) } }
             print("imported \(n); bank now \(CodeGym.tasks(brain, ds.id).count)")
             if let t = CodeGym.tasks(brain, ds.id).first { print("example:\n\(t.prompt.prefix(300))\n-- tests --\n\(t.tests.prefix(300))") }
+        case "selftest": // checks the trace heuristics fire on bad runs and stay quiet on good ones, and the exam harness grades partially
+            func run(_ outputs: [String], inChars: [Int]? = nil, errors: Int = 0) async -> [String] {
+                Tracer.shared.clear()
+                await Tracer.span("run", kind: .run) {
+                    for (i, o) in outputs.enumerated() {
+                        let input = String(repeating: "x", count: inChars?[i] ?? 600)
+                        _ = await Tracer.span("m", kind: .llm, input: input, output: { $0 }) { o }
+                    }
+                    for _ in 0..<errors { _ = try? await Tracer.span("t", kind: .tool) { () async throws -> String in throw QAIError("boom") } }
+                }
+                return Tracer.flags(Tracer.tree(Tracer.shared.snapshot())[0]).map(\.id)
+            }
+            let loop = String(repeating: "I will now check the list again and then sort it carefully before returning the answer. ", count: 5)
+            let varied = ["Parse the header, then read each record into a dict keyed by id and validate the dates as ISO strings.",
+                          "The bug is an off-by-one in the window: use range(len(xs) - k + 1) so the last window is included.",
+                          "Final answer: a heap of size k keeps the k largest values; total cost O(n log k), memory O(k), tested on three cases."]
+            let checks: [(String, Bool)] = [
+                ("circular fires on a repeated step", await run([loop, loop + " Again."]).contains("circular")),
+                ("circular quiet on varied steps", !(await run(varied)).contains("circular")),
+                ("empty fires on a blank answer", await run([""]).contains("empty")),
+                ("empty quiet on real answers", !(await run(varied)).contains("empty")),
+                ("context-drop fires", await run(["a", "b"], inChars: [20000, 3000]).contains("context-drop")),
+                ("context-drop quiet on growth", !(await run(["a", "b"], inChars: [9000, 12000])).contains("context-drop")),
+                ("error-cascade fires at 3", await run(["ok answer here"], errors: 3).contains("error-cascade")),
+                ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
+            ]
+            let t = CodeTask(skill: "s", entry: "f", prompt: "", tests: "assert f(1) == 2\nassert f(2) == 4\nx = 3\nassert f(x) == 7")
+            let partial = await CodeGym.gradeForTest("```python\ndef f(n):\n    return n * 2\n```", t)
+            var allOK = true
+            for (name, ok) in checks { print((ok ? "PASS " : "FAIL ") + name); allOK = allOK && ok }
+            let pOK = partial.map { $0.0 == 2 && $0.1 == 3 } ?? false
+            print((pOK ? "PASS " : "FAIL ") + "partial credit counts 2 of 3 asserts (got \(partial.map { "\($0.0)/\($0.1)" } ?? "nil"))")
+            if !(allOK && pOK) { exit(1) }
         case "trainplan": // trainplan <model> [--budget 20] : the memory plan the Code Gym will use
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let (c, e) = TrainPlan.fitted(model: m, config: GymConfig().train, budgetGB: Double(flag("--budget") ?? "") ?? 20)
