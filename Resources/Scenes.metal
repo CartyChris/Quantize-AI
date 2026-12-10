@@ -13,6 +13,9 @@ struct U {
     float4 t;      // x time, y energy 0..1, z pulse 1→0, w seconds since pulse
     float4 m;      // xy mouse -1..1, z light mode 0/1, w themed 0/1
     float4 res;    // xy pixels, z pixel scale (points at 1000pt tall = 1), w detail 0..1
+    float4x4 pvp;  // last frame's view-projection, for temporal reprojection
+    float4 j;      // xy sub-pixel jitter (NDC), z frame number, w history weight
+    float4 k;      // x reprojection distance (0 = per-pixel, in alpha), y world drift along z since last frame
 };
 
 constexpr sampler rep(filter::linear, address::repeat);
@@ -24,6 +27,8 @@ static float h11(float n) { n = fract(n * 0.1031); n *= n + 33.33; n *= n + n; r
 static float h21(float2 p) { float3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 static float3 h13(float n) { float3 q = fract(float3(n) * float3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 static float ign(float2 p) { return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715)))); }
+/// Per-pixel noise that takes a new, evenly spread value each frame. Only for scenes that accumulate over time.
+static float tign(float2 p, constant U& u) { return fract(ign(p) + u.j.z * 0.61803399); }
 static float ns(texture3d<float> n, float3 p) { return n.sample(rep, p, level(0)).r; }
 static float fbm(texture3d<float> n, float3 p, int o) {
     float s = 0, a = 0.5; for (int i = 0; i < o; i++) { s += a * ns(n, p); p = p * 2.03 + float3(0.17, 0.31, 0.73); a *= 0.5; } return s / (1 - pow(0.5, float(o)));
@@ -128,6 +133,7 @@ fragment float4 quantum_f(QV in [[stage_in]], constant U& u [[buffer(0)]]) {
         N = normalize(N + float3(0, smoothstep(0.14, 0.0, down) * 0.8, 0));
         edge = smoothstep(0.07 + aa, 0.015, down);
     }
+    edge = mix(edge, 0.22, smoothstep(0.25, 0.9, aa));      // sub-pixel edges settle to their average instead of crawling
     // occlusion from taller neighbours, worked out analytically
     float ao;
     if (in.isTop > 0.5) {
@@ -160,7 +166,7 @@ fragment float4 quantum_f(QV in [[stage_in]], constant U& u [[buffer(0)]]) {
 
 struct PV { float4 pos [[position]]; float size [[point_size]]; float4 col [[flat]]; };
 
-static float armDensity(float r, float ang) { return 0.5 + 0.5 * cos(2 * (ang - 2.6 * log(r + 0.28) * 1.15)); }
+static float armDensity(float r, float ang) { return max(0.5 + 0.5 * cos(2 * (ang - 2.6 * log(r + 0.28) * 1.15)), 1e-4); } // never 0: pow() of a tiny negative is NaN
 
 vertex PV galaxy_v(uint id [[vertex_id]], constant U& u [[buffer(0)]], constant int& soft [[buffer(1)]], texture3d<float> nz [[texture(0)]]) {
     float3 r = h13(float(id) + 1.7 + soft * 5000.0), q = h13(float(id) * 1.37 + 91.0 + soft * 777.0);
@@ -234,10 +240,10 @@ fragment float4 galaxy_bg(FS in [[stage_in]], constant U& u [[buffer(0)]], textu
 // MARK: - 3. Event Horizon — light bent around a black hole
 
 fragment float4 horizon_f(FS in [[stage_in]], constant U& u [[buffer(0)]], texture3d<float> nz [[texture(0)]]) {
-    float3 d = ray(u, in.uv), p = u.eye.xyz;
+    float3 d = ray(u, in.uv + u.j.xy), p = u.eye.xyz;
     float3 h = cross(p, d); float h2 = dot(h, h);
     float3 col = 0; float trans = 1; bool hit = false;
-    float jit = ign(in.pos.xy);
+    float jit = tign(in.pos.xy, u);
     // Rays that pass far from the hole barely bend and can take long strides.
     float closest = length(h) / length(d);
     int steps = closest > 14 ? 26 : int(mix(64, 96, u.res.w));
@@ -325,7 +331,7 @@ static float3 fjordSky(float3 d, constant U& u, texture3d<float> nz, float jit, 
 }
 fragment float4 fjord_bg(FS in [[stage_in]], constant U& u [[buffer(0)]], texture3d<float> nz [[texture(0)]]) {
     float3 d = ray(u, in.uv);
-    float jit = ign(in.pos.xy);
+    float jit = tign(in.pos.xy, u);
     int st = int(mix(16, 26, u.res.w));
     if (d.y >= 0) return float4(fjordSky(d, u, nz, jit, st, true), 1);
     float dist = u.eye.y / max(-d.y, 0.002);
@@ -347,19 +353,19 @@ static float terrain(float2 p, texture3d<float> nz) {
     float h = 0, a = 0.5; float2 q = p * 0.0105 + 0.21;
     float prev = 1;
     for (int i = 0; i < 5; i++) {
-        float n = ns(nz, float3(q, 0.37 + i * 0.13)); n = 1 - abs(n * 2 - 1);
+        float n = ns(nz, float3(q, 0.37 + i * 0.13)); n = n * 2 - 1; n = 1 - sqrt(n * n + 0.014);   // rounded crease: a hard one makes glassy shards
         h += a * n * prev; prev = saturate(n * 1.1); q = q * 2.13 + 0.31; a *= 0.47;
     }
     return rise * (0.3 + h * h * 8.2) - 0.5 * (1 - smoothstep(1.8, 3.4, ch));
 }
 vertex TV fjord_v(uint vid [[vertex_id]], uint iid [[instance_id]], constant U& u [[buffer(0)]], texture3d<float> nz [[texture(0)]]) {
-    const int NX = 200, NZ = 90;
+    const int NX = 320, NZ = 160;
     int c = int(vid) / 6, k = int(vid) % 6, x = c % NX, z = c / NX;
     x += (k == 1 || k == 2 || k == 4); z += (k == 2 || k == 4 || k == 5);
     float fz = float(z) / NZ; float wz = 3.0 + 41.0 * fz * (0.55 + 0.45 * fz);
     float halfW = 10 + wz * 0.85;
     float2 p = float2((float(x) / NX * 2 - 1) * halfW, wz);
-    float h = terrain(p, nz), e = 0.10 + wz * 0.004;
+    float h = terrain(p, nz), e = 0.12 + wz * 0.005;
     float3 n = normalize(float3(h - terrain(p + float2(e, 0), nz), e, h - terrain(p + float2(0, e), nz)));
     TV o; o.w = float3(p.x, h, p.y); o.n = n; o.mir = iid;
     float3 wp = o.w;
@@ -621,7 +627,8 @@ fragment float4 city_f(CV in [[stage_in]], constant U& u [[buffer(0)]]) {
     }
     float dist = length(in.w - u.eye.xyz);
     float fog = 1 - exp(-pow(dist * 0.036, 1.9) * (0.60 + 0.70 * exp(-in.w.y * 0.5)));
-    float3 fc = citySky(normalize(float3(-V.x, 0.03, -V.z)), u);
+    fog = max(fog, smoothstep(33.0, 41.0, in.w.z - u.eye.z));   // new rows arrive fully fogged, so they never pop
+    float3 fc = citySky(-V, u);                                  // the sky right behind this pixel
     col = mix(col, fc, saturate(fog));
     return float4(col, 1);
 }
@@ -638,8 +645,8 @@ fragment float4 ground_f(GV in [[stage_in]], constant U& u [[buffer(0)]], textur
     float fx = fwidth(in.w.x);
     float lane = smoothstep(0.012 + fx, 0.004, abs(abs(in.w.x) - 0.60)) * 0.25 + smoothstep(0.010 + fx, 0.003, abs(in.w.x)) * step(0.5, fract(in.w.z * 1.6)) * 0.5;
     col += float3(0.8, 0.75, 0.6) * lane * 0.07 * exp(-fx * 60);
-    float dist = length(in.w - u.eye.xyz), fog = saturate(1 - exp(-pow(dist * 0.050, 1.7)));
-    col = mix(col, citySky(normalize(float3(-V.x, 0.03, -V.z)), u), fog);
+    float dist = length(in.w - u.eye.xyz), fog = max(saturate(1 - exp(-pow(dist * 0.050, 1.7))), smoothstep(36.0, 50.0, in.w.z - u.eye.z));
+    col = mix(col, citySky(-V, u), fog);
     float a = mix(0.86, 0.30, wet * saturate(0.45 + fr));
     return float4(col * max(a, fog), max(a, fog));
 }
@@ -654,7 +661,7 @@ vertex PV traffic_v(uint id [[vertex_id]], constant U& u [[buffer(0)]], constant
     float d = distance(p, u.eye.xyz), px = u.res.y / (2 * u.eye.w);
     o.size = clamp((mir ? 0.22 : 0.15) * px / d, 2.0, 60.0);
     float3 c = away ? float3(1.0, 0.07, 0.05) : float3(1.0, 0.88, 0.66);
-    o.col = float4(c * (mir ? 0.30 : 1.7) * exp(-d * 0.055) * smoothstep(0.0, 2.0, z), mir);
+    o.col = float4(c * (mir ? 0.30 : 1.7) * exp(-d * 0.055) * smoothstep(0.0, 2.0, z) * smoothstep(span, span - 8, z), mir);
     return o;
 }
 fragment float4 traffic_f(PV in [[stage_in]], float2 pc [[point_coord]]) {
@@ -739,7 +746,8 @@ fragment float4 glass_f(LV in [[stage_in]], constant U& u [[buffer(0)]]) {
 
 // MARK: - 8. Cloud Sea — volumetric clouds at golden hour (moonlit in dark mode)
 
-static float cloud(float3 p, texture3d<float> nz, float t, int o) {
+/// Cloud density. `ds` is the spacing between samples: detail finer than that fades to its average, since it could only alias.
+static float cloud(float3 p, texture3d<float> nz, float t, int o, float ds) {
     float hg = saturate((p.y + 1.6) / 2.6);
     float3 w = float3(p.x, p.y, p.z + t * 0.16);
     float cover = ns(nz, float3(w.xz * 0.0115, 0.6));                                    // where towers rise
@@ -748,12 +756,18 @@ static float cloud(float3 p, texture3d<float> nz, float t, int o) {
     float d = (base - 0.5) * 2.1 + 0.80 - hg * mix(2.9, 1.25, tall) + 0.12 * tall;
     d *= smoothstep(0.0, 0.10, hg);
     if (d < 0.0) return 0;
-    float er = 0, a = 0.55; float3 q = w * 0.17 + float3(0.1, -t * 0.0015, 0.2);
-    for (int i = 0; i < o; i++) { float n = ns(nz, q); er += a * (1 - abs(n * 2 - 1)); q = q * 2.17 + 0.43; a *= 0.52; }
-    return saturate((d - er * 0.62 * (1 - 0.55 * saturate(d))) * 2.6 + 0.12 * step(0.5, d));
+    float er = 0, a = 0.50, fq = 0.24; float3 q = w * 0.24 + float3(0.1, -t * 0.0015, 0.2);
+    for (int i = 0; i < 5; i++) {
+        float keep = i < o ? 1 - smoothstep(0.05, 0.22, ds * fq) : 0;
+        float n = i < o ? 0.75 : 0.30; if (keep > 0) n = mix(0.75, 1 - abs(ns(nz, q) * 2 - 1), keep);
+        er += a * n; q = q * 2.17 + 0.43; fq *= 2.17; a *= 0.58;
+    }
+    return saturate((d - er * 0.64 * (1 - 0.50 * saturate(d))) * 3.4 + 0.12 * smoothstep(0.35, 0.65, d));
 }
-static float3 cloudSky(float3 d, float3 sun, constant U& u, texture3d<float> nz) {
-    float light = u.m.z, y = d.y, s = saturate(dot(d, sun));
+/// Below the horizon (the haze seen through the clouds) it is the horizon's colour, and the sun's glow carries on round.
+static float3 cloudSky(float3 dir, float3 sun, constant U& u, texture3d<float> nz) {
+    float3 d = normalize(float3(dir.x, max(dir.y, 0.0), dir.z));
+    float light = u.m.z, y = d.y, s = saturate(dot(dir, sun));
     float3 day = mix(float3(0.98, 0.80, 0.64), float3(0.30, 0.52, 0.86), smoothstep(-0.06, 0.46, y));
     day += float3(1.0, 0.62, 0.30) * pow(s, 7.0) * 0.36 + float3(1.0, 0.88, 0.70) * (pow(s, 260.0) * 1.4 + smoothstep(0.99965, 0.9998, s) * 6);
     float3 dusk = mix(float3(0.26, 0.085, 0.085), float3(0.006, 0.014, 0.050), smoothstep(-0.08, 0.30, y));
@@ -766,53 +780,90 @@ static float3 cloudSky(float3 d, float3 sun, constant U& u, texture3d<float> nz)
     return col;
 }
 fragment float4 clouds_f(FS in [[stage_in]], constant U& u [[buffer(0)]], texture3d<float> nz [[texture(0)]]) {
-    float3 d = ray(u, in.uv), o = u.eye.xyz, sun = normalize(float3(0.34, 0.105, 1.0));
-    float3 sky = cloudSky(d, sun, u, nz);
+    float3 d = ray(u, in.uv + u.j.xy), o = u.eye.xyz, sun = normalize(float3(0.34, 0.105, 1.0));
+    float3 hz = cloudSky(d, sun, u, nz);
     float light = u.m.z, t = u.t.x;
-    const float top = 1.0, bot = -1.6;
+    const float top = 1.0, bot = -1.6, far = 64.0;
+    if (d.y >= -0.002) return float4(hz, 1000);
     float t0 = (top - o.y) / d.y, t1 = (bot - o.y) / d.y;
-    if (d.y >= -0.002) return float4(sky, 1);
-    float ta = max(min(t0, t1), 0.0), tb = min(max(t0, t1), 64.0);
-    if (ta > 64.0) return float4(sky, 1);
-    int steps = int(mix(34, 56, u.res.w));
-    float jit = ign(in.pos.xy + fract(t * 3.7) * 0.0);
+    float ta = max(min(t0, t1), 0.0), tb = min(max(t0, t1), far);
+    if (ta > far) return float4(hz, 1000);
+    // The step grows with distance, like a pixel's footprint does, so near and far clouds are sampled equally well.
+    // A new offset every frame plus temporal accumulation turns what is left between samples into a smooth average.
+    float grow = mix(0.055, 0.030, u.res.w), jit = tign(in.pos.xy, u);
     float ph = pow(saturate(dot(d, sun)), 6.0);
     float3 sunC = mix(float3(1.00, 0.36, 0.15), float3(1.20, 0.92, 0.68), light) * (1 + 0.3 * u.t.y + 0.8 * u.t.z);
     sunC = mix(sunC, (u.c.rgb * 1.3 + 0.35), u.m.w * 0.5 * (1 - light));
     float3 ambT = mix(float3(0.060, 0.056, 0.135), float3(0.52, 0.60, 0.78), light), ambB = mix(float3(0.014, 0.012, 0.040), float3(0.26, 0.32, 0.48), light);
     float T = 1, depthSum = 0, wsum = 0; float3 acc = 0;
-    float x = jit;
-    for (int i = 0; i < steps; i++, x += 1.0) {
-        float f = x / float(steps); float s = ta + (tb - ta) * f * (0.35 + 0.65 * f);      // finer near the viewer
-        float ds = (tb - ta) * (0.35 + 1.3 * f) / float(steps);
+    float s0 = ta;
+    for (int i = 0; i < 128 && s0 < tb; i++) {
+        float ds = min(max(0.07, s0 * grow), tb - s0 + 1e-4), s = s0 + ds * jit;
         float3 p = o + d * s;
-        float den = cloud(p, nz, t, s < 9 ? 4 : (s < 24 ? 3 : 1));
+        s0 += ds;
+        float den = cloud(p, nz, t, 5, ds);
         if (den < 0.01) continue;
-        float sh = 0; for (int k = 1; k <= 3; k++) sh += cloud(p + sun * (0.20 * k * k) + float3(0, 0.11 * k, 0), nz, t, 1);
+        float sh = 0; for (int k = 1; k <= 3; k++) sh += cloud(p + sun * (0.20 * k * k) + float3(0, 0.11 * k, 0), nz, t, 1, ds);
         float lit = exp(-sh * 1.25) * (0.30 + 0.70 * (1 - exp(-den * 2.2))) + 0.16 * exp(-sh * 0.4);
         float hg = saturate((p.y - bot) / (top - bot));
         float3 c = sunC * lit * (0.75 + 1.5 * ph) + mix(ambB, ambT, hg * hg);
         float al = 1 - exp(-den * ds * 2.4);
         acc += T * al * c; depthSum += T * al * s; wsum += T * al;
-        T *= 1 - al; if (T < 0.02) break;
+        T *= 1 - al; if (T < 0.015) break;
     }
     float md = wsum > 0.001 ? depthSum / wsum : tb;
     float fog = 1 - exp(-pow(md * 0.036, 1.9));
-    float3 hz = cloudSky(normalize(float3(d.x, 0.015, d.z)), sun, u, nz);
-    float3 col = mix(acc, hz * (1 - T), saturate(fog));
-    col += T * mix(sky, hz, saturate(1 - exp(-tb * 0.09)));
-    return float4(col, 1);
+    float3 col = mix(acc, hz * (1 - T), saturate(fog)) + T * hz;
+    return float4(col, md);
 }
 
 // MARK: - Post
 
 struct P { float4 a; float4 b; float4 c; }; // a: texel xy, bloom strength, light-invert; b: dim, blur, saturation, vignette; c: light mode, exposure, frame, 0
 
+/// Catmull-Rom filtering in nine bilinear taps: sharp resampling without blocky edges.
+static float4 cubic(texture2d<float> tx, float2 uv) {
+    float2 sz = float2(tx.get_width(), tx.get_height()), p = uv * sz, c = floor(p - 0.5) + 0.5, f = p - c;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2, a = (c - 1) / sz, b = (c + w2 / w12) / sz, d = (c + 2) / sz;
+    float4 r = tx.sample(cl, float2(a.x, a.y)) * w0.x * w0.y + tx.sample(cl, float2(b.x, a.y)) * w12.x * w0.y + tx.sample(cl, float2(d.x, a.y)) * w3.x * w0.y;
+    r += tx.sample(cl, float2(a.x, b.y)) * w0.x * w12.y + tx.sample(cl, b) * w12.x * w12.y + tx.sample(cl, float2(d.x, b.y)) * w3.x * w12.y;
+    r += tx.sample(cl, float2(a.x, d.y)) * w0.x * w3.y + tx.sample(cl, float2(b.x, d.y)) * w12.x * w3.y + tx.sample(cl, d) * w3.x * w3.y;
+    float4 soft = tx.sample(cl, uv);
+    return clamp(r, soft * 0.6, soft * 1.5 + 0.02);        // no dark rings around stars and the sun
+}
+static float lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+/// Blends this frame into the running average, following the camera and the clouds' drift. History that no longer looks like
+/// anything around this pixel is pulled back to what is there now, so nothing smears.
+fragment float4 temporal_f(FS in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> cur [[texture(0)]], texture2d<float> hist [[texture(1)]]) {
+    int2 ip = int2(in.pos.xy), hi = int2(cur.get_width(), cur.get_height()) - 1;
+    float4 c = cur.read(uint2(ip));
+    if (any((as_type<uint3>(c.rgb) & 0x7F800000u) == 0x7F800000u)) c.rgb = 0;   // NaN or infinity; fast math may drop isnan()
+    if (u.j.w <= 0) return c;
+    float3 m1 = 0, m2 = 0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        float3 k = cur.read(uint2(clamp(ip + int2(x, y), int2(0), hi))).rgb; k /= 1 + lum(k);
+        m1 += k; m2 += k * k;
+    }
+    m1 /= 9; float3 sd = sqrt(max(m2 / 9 - m1 * m1, 0.0)) * 2.0 + 0.004;
+    float3 p = u.eye.xyz + ray(u, in.uv) * (u.k.x > 0 ? u.k.x : c.a) + float3(0, 0, u.k.y);
+    float4 q = u.pvp * float4(p, 1);
+    float2 uv = float2(q.x, -q.y) / q.w * 0.5 + 0.5;
+    if (any(uv < 0) || any(uv > 1)) return c;
+    float3 h = max(cubic(hist, uv).rgb, 0.0); h /= 1 + lum(h);
+    h = clamp(h, m1 - sd, m1 + sd);
+    float3 n = c.rgb / (1 + lum(c.rgb));
+    if (u.k.x == 0 && c.a < 900) n = m1;                  // clouds: the sampling noise is even over any 3x3 pixels, so their mean has none
+    float3 o = mix(n, h, u.j.w);
+    return float4(o / max(1 - lum(o), 0.02), c.a);
+}
+
 fragment float4 down_f(FS in [[stage_in]], texture2d<float> s [[texture(0)]], constant P& p [[buffer(0)]]) {
     float2 uv = float2(in.uv.x, -in.uv.y) * 0.5 + 0.5, h = p.a.xy;
     float3 c = s.sample(cl, uv).rgb * 4;
     c += s.sample(cl, uv + h).rgb + s.sample(cl, uv - h).rgb + s.sample(cl, uv + float2(h.x, -h.y)).rgb + s.sample(cl, uv - float2(h.x, -h.y)).rgb;
-    return float4(min(c / 8, 12.0), 1);
+    return float4(clamp(c / 8, 0.0, 12.0), 1);
 }
 fragment float4 up_f(FS in [[stage_in]], texture2d<float> s [[texture(0)]], constant P& p [[buffer(0)]]) {
     float2 uv = float2(in.uv.x, -in.uv.y) * 0.5 + 0.5, h = p.a.xy;
@@ -826,7 +877,7 @@ static float3 tone(float3 x) { // filmic curve with soft shoulder, no hue skew o
 }
 fragment float4 composite_f(FS in [[stage_in]], texture2d<float> s [[texture(0)]], texture2d<float> bl [[texture(1)]], texture2d<float> wide [[texture(2)]], constant P& p [[buffer(0)]]) {
     float2 uv = float2(in.uv.x, -in.uv.y) * 0.5 + 0.5;
-    float3 sc = s.sample(cl, uv).rgb, b = bl.sample(cl, uv).rgb, w = wide.sample(cl, uv).rgb;
+    float3 sc = max(cubic(s, uv).rgb, 0.0), b = bl.sample(cl, uv).rgb, w = wide.sample(cl, uv).rgb;
     sc = mix(sc, b, smoothstep(0.0, 0.5, p.b.y)); sc = mix(sc, w, smoothstep(0.5, 1.0, p.b.y));
     float3 c = mix(sc, (b + w) * 0.5, p.a.z) * p.c.y;
     bool light = p.c.x > 0.5;

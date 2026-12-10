@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1
+- **Cloud Sea, no more choppy clouds:** distant clouds no longer show comb-like stripes. Ray samples now grow with distance, detail finer than the sampling fades out, the sampling noise changes every frame, and frames are averaged over time while following the camera and the clouds' drift.
+- **Cloud Sea horizon:** removed the hard line and the blocky glow under the sun.
+- **No pop on quality changes:** when the app changes its drawing resolution, Cloud Sea, Aurora Fjord and Event Horizon carry their picture over instead of jumping.
+- **Other scenes:** removed grey smudges in the galaxy (bad pixels spread by the glow), the hard edge at the city's horizon, sharp glassy peaks in the fjord, and speckle around the black hole.
+- **`scripts/update_app.sh`** updates the copy in Applications from a local build, keeping a backup and any local additions to its engine folder.
+- **AUDIT.md:** the engine hashes now match the signed files inside the app. The earlier table listed them before signing.
+
 ## 1.4.0
 - **Brain tab fix:** the Knowledge and Notes tabs no longer blank the whole window. Their intro text was forced to its full height, and SwiftUI measures minimum sizes at near-zero width, so the text claimed thousands of points and pushed everything off screen.
 - **Finer coding scores:** the exam now also reports the share of individual hidden tests passed, using `ast` to run each top-level assert on its own. The round gate accepts more problems solved, or an equal count plus at least 3 more points of hidden tests passed. It never accepts fewer problems solved.

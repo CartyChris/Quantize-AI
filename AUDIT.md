@@ -7,21 +7,21 @@ This code was written by an AI coding assistant (Claude, by Anthropic) under the
 - **Here:** all Swift sources (`Sources/`), the Python sidecars (`Resources/qai_*.py`), the Metal shaders (`Resources/Scenes.metal`), the coding exam, build scripts, the vendored llama.cpp converter and gguf-py (`Resources/llama`, MIT, with its LICENSE), test logs (`docs/evidence`), and `MANIFEST.sha256` (the SHA-256 of every file in this commit).
 - **Not here:** compiled binaries. `Resources/bin` (llama.cpp tools and uv) is rebuilt by `scripts/build_engines.sh`, and generated files (shader library, scene thumbnails, app icon) are made by `scripts/build_app.sh`. The release DMG contains them, with the hashes below.
 
-| File in the 1.4.0 app | SHA-256 | Origin |
+| File in the 1.4.1 app (as signed) | SHA-256 | Origin |
 |---|---|---|
-| llama-quantize | 4589dfab8b9f6a202f87fd0edc11524ad342f8bad0be8d3ca80b01a572ed10dc | llama.cpp build 11541, commit ce8c04021 (Unsloth's tree), Metal, static |
-| llama-server | dfe9b91e98a366c0701502e8a3d0a9761e48a48f2bf217da54714a8df497841f | same |
-| llama-imatrix | a11281c834c27630099ae63a14c60dffb64e9024304709afdf14eeeaa6b3b583 | same |
-| llama-perplexity | b1dfad00d3b6301418f14e00760ca02bc0adb25f24d42cee08794e92223d0ab3 | same |
-| uv | 60683d72e19df835ddea6bdf3cf1767958abc454de4195ae1cd463d6274a96d3 | Astral uv 0.11.24, official release |
+| llama-quantize | 53397070772e308385ebab7e3cf0bacb86cdfcd1efb93deaa4287354f939beaf | llama.cpp build 11541, commit ce8c04021 (Unsloth's tree), Metal, static |
+| llama-server | 1f0fdb0aad4b71f293a947a33e111a67f4f4c6bbdf34c98a55f3f3a876cadc80 | same |
+| llama-imatrix | 73665f38dbe02c6493150999257af88cbaa16531a084ee58341803513fc6c01c | same |
+| llama-perplexity | 6acd065ba564f4767c59d25760d9380bb1591dc56a214e98418a28f8aa5939cd | same |
+| uv | d436bd5164aa13cd30ce892cfa7b9ec3e4bb0a6a40fb742f45856cf8ad5df734 | Astral uv 0.11.24, official release |
 
 A rebuild from source will not be byte-identical, because builds embed paths and timestamps. Compare behaviour (`--version`, the tests below) rather than bytes.
 
 ## 2. Verify the release
 
 ```bash
-shasum -a 256 Quantize-AI-1.4.0.dmg                       # compare with the release notes
-hdiutil verify Quantize-AI-1.4.0.dmg
+shasum -a 256 Quantize-AI-1.4.1.dmg                       # compare with the release notes
+hdiutil verify Quantize-AI-1.4.1.dmg
 codesign --verify --deep --strict "/Volumes/Quantize AI/Quantize AI.app"
 shasum -a 256 -c MANIFEST.sha256                           # every source file matches this commit
 ```
@@ -40,6 +40,7 @@ shasum -a 256 -c MANIFEST.sha256                           # every source file m
 | Trace warnings and partial credit | `.build/release/qai selftest` (every line PASS) |
 | Behaviour voting on the exam | `.build/release/qai gym <model> --exam-only --vote 6` |
 | MCP over HTTP | `.build/release/qai mcp https://…/mcp -- <tool> '{json args}'` |
+| Scene flicker (steady motion scores low) | `.build/release/qai scenes ./out --only clouds --motion 40 [--rescale]` |
 | Scene GPU cost | `.build/release/qai scenes ./out` (prints GPU ms per scene) |
 
 The logs in `docs/evidence` are unedited apart from replacing local folder paths with `<project>` and `~`. The negative results are kept on purpose: `code-gym-run1-lr1e-4.log` shows a configuration mistake (learning rate too high) and `code-gym-run2.log` and `code-gym-run3-mbpp.log` show no improvement. Run 3 also revealed duplicated answers in the training set, fixed in this commit, so its round 2 trained on 667 answers where 374 were distinct.

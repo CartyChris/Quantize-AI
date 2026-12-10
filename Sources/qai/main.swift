@@ -244,6 +244,22 @@ Task {
                 var f = SceneFrame(); f.time = Double(flag("--t") ?? "") ?? 12; f.light = has("--light"); f.dim = Float(flag("--dim") ?? "") ?? 0; f.energy = Float(flag("--energy") ?? "") ?? 0
                 f.blur = Float(flag("--blur") ?? "") ?? 0; f.sincePulse = Float(flag("--pulse") ?? "") ?? 100; f.detail = Float(flag("--detail") ?? "") ?? 1
                 if has("--themed") { f.theme = ([0.9, 0.25, 0.05], [0.85, 0.09, 0.17], [0.48, 0.07, 0.6]) }
+                if let n = flag("--motion").flatMap(Int.init) {   // flicker: how far each frame strays from the middle of its neighbours (steady motion scores 0)
+                    var last: [[UInt8]] = [], sum = 0.0, worst = 0.0, cost: [Double] = []
+                    for i in 0..<n {
+                        var g = f; g.time += Double(i) / (Double(flag("--fps") ?? "") ?? 30)
+                        if has("--rescale") { g.scale = [1, 0.85, 0.7, 0.85][i / 8 % 4] }
+                        let (px, ms) = try r.snapshot(s, frame: g, width: w, height: h, warm: 1)
+                        if i > 0 { cost.append(ms) }
+                        if has("--save") { try ScenePNG.write(px, w, h, to: dir.appendingPathComponent("\(s.rawValue)-\(i).png")) }
+                        last.append(px); if last.count > 3 { last.removeFirst() }
+                        guard last.count == 3, i >= 8 else { continue }
+                        var e = 0.0; for k in Swift.stride(from: 1, to: px.count, by: 4) { let d = Double(2 * Int(last[1][k]) - Int(last[0][k]) - Int(last[2][k])); e += d * d }
+                        e = (e / Double(px.count / 4)).squareRoot(); sum += e; worst = max(worst, e)
+                    }
+                    print(String(format: "%-8@ flicker %.3f mean, %.3f worst; %.2f ms", s.rawValue as NSString, sum / Double(max(1, n - 8)), worst, cost.sorted()[cost.count / 2]))
+                    continue
+                }
                 let t0 = Date(); let (px, ms) = try r.snapshot(s, frame: f, width: w, height: h, warm: Int(flag("--n") ?? "") ?? 9)
                 let name = "\(s.rawValue)\(f.light ? "-light" : "").\(flag("--ext") ?? "png")"
                 try ScenePNG.write(px, w, h, to: dir.appendingPathComponent(name))

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-VERSION="1.4.0"
+VERSION="1.4.1"
 OUT="${OUT:-$ROOT/dist}"                       # OUT=… builds elsewhere, so a running copy in dist is left alone
 BUNDLE_ID="${BUNDLE_ID:-ai.quantize.app}"      # a different id keeps test settings apart from yours
 APP="$OUT/Quantize AI.app"
@@ -49,7 +49,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleVersion</key><string>6</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>

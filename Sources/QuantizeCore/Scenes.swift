@@ -40,10 +40,19 @@ public enum SceneKind: String, CaseIterable, Identifiable, Sendable {
     var resolution: Double {
         switch self {
         case .horizon: return 0.72
-        case .clouds: return 0.56
+        case .clouds: return 0.60
         case .fjord: return 0.80
         case .abyss: return 0.85
         default: return 1
+        }
+    }
+    /// Scenes that average frames over time, and the distance history is followed at (0 = each pixel's own).
+    var temporal: Float? {
+        switch self {
+        case .clouds: return 0
+        case .horizon: return 17
+        case .fjord: return 1000
+        default: return nil
         }
     }
     var samples: Int { [.quantum, .city, .glass, .fjord].contains(self) ? 4 : 1 }
@@ -96,6 +105,8 @@ private struct Uniforms {
     var eye = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), fwd = SIMD4<Float>()
     var a = SIMD4<Float>(), b = SIMD4<Float>(), c = SIMD4<Float>()
     var t = SIMD4<Float>(), m = SIMD4<Float>(), res = SIMD4<Float>()
+    var pvp = matrix_identity_float4x4
+    var j = SIMD4<Float>(), k = SIMD4<Float>()
 }
 private struct Post { var a = SIMD4<Float>(), b = SIMD4<Float>(), c = SIMD4<Float>() }
 
@@ -104,9 +115,9 @@ public final class SceneRenderer {
     private let library: MTLLibrary
     private let noise: MTLTexture
     private let outputFormat: MTLPixelFormat
-    private let hdr = MTLPixelFormat.rg11b10Float
+    private let hdr = MTLPixelFormat.rgba16Float     // small-float formats are too coarse to accumulate in
     private var pipelines: [String: MTLRenderPipelineState] = [:]
-    private var down: MTLRenderPipelineState, up: MTLRenderPipelineState, composite: MTLRenderPipelineState
+    private var down: MTLRenderPipelineState, up: MTLRenderPipelineState, composite: MTLRenderPipelineState, temporal: MTLRenderPipelineState
     private let depthOn: MTLDepthStencilState, depthRead: MTLDepthStencilState, depthOff: MTLDepthStencilState
 
     // Render targets, rebuilt when the size or the scene's sample count changes.
@@ -114,6 +125,10 @@ public final class SceneRenderer {
     private var color: MTLTexture!, msaa: MTLTexture?, depth: MTLTexture?
     private var chain: [MTLTexture] = []
     private var frameIndex: Float = 0
+
+    // Temporal accumulation
+    private var history: MTLTexture?, spare: MTLTexture?
+    private var historyKey = "", age = 0, lastVP = matrix_identity_float4x4, lastTime = 0.0
 
     public init?(device: MTLDevice? = MTLCreateSystemDefaultDevice(), library url: URL?, output: MTLPixelFormat = .bgra8Unorm_srgb) {
         guard let device, let url, let lib = try? device.makeLibrary(URL: url) else { return nil }
@@ -127,14 +142,14 @@ public final class SceneRenderer {
             let d = MTLRenderPipelineDescriptor(); d.vertexFunction = lib.makeFunction(name: "full_v"); d.fragmentFunction = lib.makeFunction(name: f); d.colorAttachments[0].pixelFormat = fmt
             return try? device.makeRenderPipelineState(descriptor: d)
         }
-        guard let p1 = post("down_f", .rg11b10Float), let p2 = post("up_f", .rg11b10Float), let p3 = post("composite_f", output) else { return nil }
-        down = p1; up = p2; composite = p3
+        guard let p1 = post("down_f", .rg11b10Float), let p2 = post("up_f", .rg11b10Float), let p3 = post("composite_f", output), let p4 = post("temporal_f", hdr) else { return nil }
+        down = p1; up = p2; composite = p3; temporal = p4
     }
 
     /// Smooth tiling 3D noise. One 64³ byte texture feeds every scene.
     private static func makeNoise(_ device: MTLDevice) -> MTLTexture? {
         let n = 64
-        let d = MTLTextureDescriptor(); d.textureType = .type3D; d.pixelFormat = .r8Unorm; d.width = n; d.height = n; d.depth = n; d.usage = .shaderRead; d.storageMode = .shared
+        let d = MTLTextureDescriptor(); d.textureType = .type3D; d.pixelFormat = .r16Unorm; d.width = n; d.height = n; d.depth = n; d.usage = .shaderRead; d.storageMode = .shared
         guard let t = device.makeTexture(descriptor: d) else { return nil }
         // Smoothed value noise on a 16³ lattice (4 texels per cell) plus a finer octave, so linear filtering never shows facets.
         var seed: UInt32 = 0x9E3779B9
@@ -152,12 +167,12 @@ public final class SceneRenderer {
             let z1 = mix(mix(at(0, 0, 1), at(1, 0, 1), fx), mix(at(0, 1, 1), at(1, 1, 1), fx), fy)
             return mix(z0, z1, fz)
         }
-        var bytes = [UInt8](repeating: 0, count: n * n * n)
+        var texels = [UInt16](repeating: 0, count: n * n * n)      // 16 bits: 8 show up as terraces in soft clouds
         for z in 0..<n { for y in 0..<n { for x in 0..<n {
             let v = value(l16, 16, Float(x), Float(y), Float(z)) * 0.78 + value(l32, 32, Float(x), Float(y), Float(z)) * 0.22
-            bytes[(z * n + y) * n + x] = UInt8(max(0, min(255, ((v - 0.5) * 1.15 + 0.5) * 255)))
+            texels[(z * n + y) * n + x] = UInt16(max(0, min(65535, ((v - 0.5) * 1.15 + 0.5) * 65535)))
         } } }
-        t.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: bytes, bytesPerRow: n, bytesPerImage: n * n)
+        t.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: texels, bytesPerRow: n * 2, bytesPerImage: n * n * 2)
         return t
     }
 
@@ -199,7 +214,7 @@ public final class SceneRenderer {
         depth = tex(w, h, .depth32Float, samples: scene.samples, transient: true)
         chain = []
         var cw = w / 2, ch = h / 2
-        for _ in 0..<5 where cw > 4 && ch > 4 { if let t = tex(cw, ch, hdr) { chain.append(t) }; cw /= 2; ch /= 2 }
+        for _ in 0..<5 where cw > 4 && ch > 4 { if let t = tex(cw, ch, .rg11b10Float) { chain.append(t) }; cw /= 2; ch /= 2 }
     }
 
     private func uniforms(_ s: SceneKind, _ f: SceneFrame, _ w: Int, _ h: Int) -> Uniforms {
@@ -251,12 +266,50 @@ public final class SceneRenderer {
 
     /// Draws one frame of `scene` into `out`.
     public func encode(_ scene: SceneKind, frame f: SceneFrame, into out: MTLTexture, commands cmd: MTLCommandBuffer) throws {
-        let q = min(1, scene.resolution * f.scale)
+        let q = max(0.4, min(1, scene.resolution * f.scale))       // below this it turns to mush
         let w = max(16, Int(Double(out.width) * q)), h = max(16, Int(Double(out.height) * q))
         targets(scene, w, h)
         guard color != nil, !chain.isEmpty else { return }
         var u = uniforms(scene, f, w, h)
-        frameIndex = fmod(frameIndex + 1, 64)
+
+        guard let distance = scene.temporal else {
+            frameIndex = fmod(frameIndex + 1, 64); history = nil; spare = nil; historyKey = ""
+            try drawScene(scene, f, &u, cmd)
+            finish(scene, f, color, into: out, commands: cmd)
+            return
+        }
+        // Start over when the picture is not a continuation of the last one; a new size just resamples the old picture.
+        let id = "\(scene)\(f.light)\(String(describing: f.theme))"
+        if id != historyKey || abs(f.time - lastTime) > 0.5 { historyKey = id; age = 0; lastVP = u.vp; lastTime = f.time }
+        if history == nil { age = 0 }
+        // The first picture is settled in one go, so it never starts out grainy (and a still picture never stays so).
+        for _ in 0..<(age == 0 ? 12 : 1) {
+            frameIndex = fmod(frameIndex + 1, 64)
+            func halton(_ b: Int) -> Float { var i = Int(frameIndex) % 16 + 1, r: Float = 0, k: Float = 1; while i > 0 { k /= Float(b); r += k * Float(i % b); i /= b }; return r - 0.5 }
+            u.pvp = lastVP
+            u.j = [halton(2) * 2 / Float(w), halton(3) * 2 / Float(h), frameIndex, min(0.92, Float(age) / Float(age + 1))]
+            u.k = [distance, scene == .clouds ? Float(f.time - lastTime) * 0.16 : 0, 0, 0]
+            try drawScene(scene, f, &u, cmd)
+            if spare == nil || spare!.width != w || spare!.height != h {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: hdr, width: w, height: h, mipmapped: false)
+                d.usage = [.renderTarget, .shaderRead]; d.storageMode = .private
+                spare = device.makeTexture(descriptor: d)
+            }
+            guard let dst = spare else { return }
+            let pass = MTLRenderPassDescriptor(); pass.colorAttachments[0].texture = dst; pass.colorAttachments[0].loadAction = .dontCare; pass.colorAttachments[0].storeAction = .store
+            guard let e = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+            e.setRenderPipelineState(temporal)
+            e.setFragmentTexture(color, index: 0); e.setFragmentTexture(history ?? color, index: 1)
+            e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            e.endEncoding()
+            spare = history; history = dst
+            lastVP = u.vp; lastTime = f.time; age += 1
+        }
+        if let history { finish(scene, f, history, into: out, commands: cmd) }
+    }
+
+    private func drawScene(_ scene: SceneKind, _ f: SceneFrame, _ u: inout Uniforms, _ cmd: MTLCommandBuffer) throws {
 
         let pass = MTLRenderPassDescriptor()
         let ca = pass.colorAttachments[0]!
@@ -286,7 +339,7 @@ public final class SceneRenderer {
             case .horizon: try draw("full_v", "horizon_f", 3, depth: depthOff)
             case .fjord:
                 try draw("full_v", "fjord_bg", 3, depth: depthOff)
-                try draw("fjord_v", "fjord_f", 200 * 90 * 6, 2)
+                try draw("fjord_v", "fjord_f", 320 * 160 * 6, 2)
             case .abyss:
                 try draw("full_v", "abyss_bg", 3, depth: depthOff)
                 try draw("tent_v", "tent_f", 18 * 30 * 6, 11, blend: .premul, depth: depthOff)
@@ -306,7 +359,10 @@ public final class SceneRenderer {
             }
         } catch { e.endEncoding(); throw error }
         e.endEncoding()
+    }
 
+    /// Bloom, tone and dim, into the window.
+    private func finish(_ scene: SceneKind, _ f: SceneFrame, _ picture: MTLTexture, into out: MTLTexture, commands cmd: MTLCommandBuffer) {
         func full(_ p: MTLRenderPipelineState, _ src: [MTLTexture], _ dst: MTLTexture, _ post: Post) {
             let d = MTLRenderPassDescriptor(); d.colorAttachments[0].texture = dst; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store
             guard let e = cmd.makeRenderCommandEncoder(descriptor: d) else { return }
@@ -318,7 +374,7 @@ public final class SceneRenderer {
             e.endEncoding()
         }
         func texel(_ t: MTLTexture) -> Post { var p = Post(); p.a = [0.5 / Float(t.width), 0.5 / Float(t.height), 0, 0]; return p }
-        var src: MTLTexture = color
+        var src = picture
         for c in chain { full(down, [src], c, texel(src)); src = c }
         // widest level stays untouched as the far-blur source; the rest build the bloom
         for i in stride(from: chain.count - 2, through: 0, by: -1) { full(up, [chain[i + 1]], chain[i], texel(chain[i + 1])) }
@@ -326,7 +382,7 @@ public final class SceneRenderer {
         p.a = [0, 0, scene.bloom, f.light && !scene.lightNative ? 1 : 0]
         p.b = [f.dim, f.blur, f.saturation, 0.45]
         p.c = [f.light ? 1 : 0, scene.exposure * (f.light && scene.lightNative ? 0.84 : 1), frameIndex, 0]
-        full(composite, [color, chain[0], chain[chain.count - 1]], out, p)
+        full(composite, [picture, chain[0], chain[chain.count - 1]], out, p)
     }
 
     /// Renders one frame to RGBA bytes and reports GPU time. Used for thumbnails, tests and tuning.

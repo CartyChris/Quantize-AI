@@ -46,7 +46,7 @@ These numbers come from the logs in [`docs/evidence`](docs/evidence) and can be 
 
 ```bash
 scripts/build_engines.sh          # builds llama.cpp tools from source into Resources/bin, fetches uv
-scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.4.0.dmg
+scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.4.1.dmg
 ```
 
 The release DMG is ad-hoc signed, not notarized. On first launch, right-click the app and choose Open.

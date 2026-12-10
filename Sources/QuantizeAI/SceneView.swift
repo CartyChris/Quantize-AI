@@ -39,7 +39,6 @@ struct SceneBackdrop: NSViewRepresentable {
             var scene: SceneKind, frame: SceneFrame, fps: Int, quality: String, speed: Double, parallax: Bool, react: Bool, yield: Bool, pauseInBackground: Bool, busy: Bool, pulse: Date
         }
         var settings: Settings?
-        private static var shared: SceneRenderer?        // shaders and pipelines are kept between windows
         private var renderer: SceneRenderer?
         private var queue: MTLCommandQueue?
         private var view: MTKView?
@@ -52,8 +51,8 @@ struct SceneBackdrop: NSViewRepresentable {
 
         func attach(to box: NSView) {
             guard let device = MTLCreateSystemDefaultDevice() else { return }
-            if Self.shared == nil { Self.shared = SceneRenderer(device: device, library: Engines.sceneLibrary) }
-            guard let r = Self.shared else { return }
+            // One per window: each holds its own running average of past frames.
+            guard let r = SceneRenderer(device: device, library: Engines.sceneLibrary) else { return }
             renderer = r; queue = device.makeCommandQueue()
             let v = MTKView(frame: box.bounds, device: device)
             v.colorPixelFormat = .bgra8Unorm_srgb
