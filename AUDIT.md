@@ -7,7 +7,7 @@ This code was written by an AI coding assistant (Claude, by Anthropic) under the
 - **Here:** all Swift sources (`Sources/`), the Python sidecars (`Resources/qai_*.py`), the Metal shaders (`Resources/Scenes.metal`), the coding exam, build scripts, the vendored llama.cpp converter and gguf-py (`Resources/llama`, MIT, with its LICENSE), test logs (`docs/evidence`), and `MANIFEST.sha256` (the SHA-256 of every file in this commit).
 - **Not here:** compiled binaries. `Resources/bin` (llama.cpp tools and uv) is rebuilt by `scripts/build_engines.sh`, and generated files (shader library, scene thumbnails, app icon) are made by `scripts/build_app.sh`. The release DMG contains them, with the hashes below.
 
-| File in the 1.4.1 app (as signed) | SHA-256 | Origin |
+| File in the 1.4.2 app (as signed) | SHA-256 | Origin |
 |---|---|---|
 | llama-quantize | 53397070772e308385ebab7e3cf0bacb86cdfcd1efb93deaa4287354f939beaf | llama.cpp build 11541, commit ce8c04021 (Unsloth's tree), Metal, static |
 | llama-server | 1f0fdb0aad4b71f293a947a33e111a67f4f4c6bbdf34c98a55f3f3a876cadc80 | same |
@@ -20,8 +20,8 @@ A rebuild from source will not be byte-identical, because builds embed paths and
 ## 2. Verify the release
 
 ```bash
-shasum -a 256 Quantize-AI-1.4.1.dmg                       # compare with the release notes
-hdiutil verify Quantize-AI-1.4.1.dmg
+shasum -a 256 Quantize-AI-1.4.2.dmg                       # compare with the release notes
+hdiutil verify Quantize-AI-1.4.2.dmg
 codesign --verify --deep --strict "/Volumes/Quantize AI/Quantize AI.app"
 shasum -a 256 -c MANIFEST.sha256                           # every source file matches this commit
 ```

@@ -112,6 +112,7 @@ Task {
                 }
             }
             server.stop()
+            if server.port == 0 { try? await Task.sleep(nanoseconds: 3_000_000_000) } // let Ollama hear the unload
         case "library":
             let models = LibraryScanner.scan(outputRoot: URL(fileURLWithPath: args.count > 1 ? args[1] : "/tmp/none"), extra: [])
             for m in models { print("\(m.origin.rawValue.padding(toLength: 13, withPad: " ", startingAt: 0)) \(m.format.rawValue.padding(toLength: 5, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) \(m.quant.padding(toLength: 8, withPad: " ", startingAt: 0)) \(m.name)  [\(m.group)]") }
@@ -336,6 +337,7 @@ Task {
             let varied = ["Parse the header, then read each record into a dict keyed by id and validate the dates as ISO strings.",
                           "The bug is an off-by-one in the window: use range(len(xs) - k + 1) so the last window is included.",
                           "Final answer: a heap of size k keeps the k largest values; total cost O(n log k), memory O(k), tested on three cases."]
+            let tags = [(name: "m:plain", digest: "aa"), (name: "m:fast", digest: "aa"), (name: "other:latest", digest: "bb")]
             let checks: [(String, Bool)] = [
                 ("circular fires on a repeated step", await run([loop, loop + " Again."]).contains("circular")),
                 ("circular quiet on varied steps", !(await run(varied)).contains("circular")),
@@ -344,6 +346,9 @@ Task {
                 ("context-drop fires", await run(["a", "b"], inChars: [20000, 3000]).contains("context-drop")),
                 ("context-drop quiet on growth", !(await run(["a", "b"], inChars: [9000, 12000])).contains("context-drop")),
                 ("error-cascade fires at 3", await run(["ok answer here"], errors: 3).contains("error-cascade")),
+                ("ollama: file ending in a tag picks that tag", OllamaModel.pick(tags, digest: "aa", manifests: ["m:fast"], stem: "M-35B-plain") == "m:plain"),
+                ("ollama: otherwise picks the stored name", OllamaModel.pick(tags, digest: "aa", manifests: ["m:fast"], stem: "sha256-aa") == "m:fast"),
+                ("ollama: never picks a different file", OllamaModel.pick(tags, digest: "cc", manifests: [], stem: "x-plain") == nil),
                 ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
             ]
             let t = CodeTask(skill: "s", entry: "f", prompt: "", tests: "assert f(1) == 2\nassert f(2) == 4\nx = 3\nassert f(x) == 7")

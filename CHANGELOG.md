@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+- **Models only Ollama can run:** when a GGUF is also stored in Ollama and the built-in engine can't load it (for example one part of a split model under a single-file name), Chat, Compare and the local AI use Ollama's server on this Mac instead. The file is matched to Ollama's copy by its blob, so nothing is copied. If Ollama isn't running, the app says so.
+- **Memory comes back at once:** unloading such a model asks Ollama to free it right away, instead of after its idle timeout.
+- **Qwen4 thinking levels:** Qwen4 models served this way get a low thinking level by default, or none when thinking is off, so replies don't take minutes.
+- **Self-test:** `qai selftest` checks how a file is matched to its Ollama name.
+
 ## 1.4.1
 - **Cloud Sea, no more choppy clouds:** distant clouds no longer show comb-like stripes. Ray samples now grow with distance, detail finer than the sampling fades out, the sampling noise changes every frame, and frames are averaged over time while following the camera and the clouds' drift.
 - **Cloud Sea horizon:** removed the hard line and the blocky glow under the sun.

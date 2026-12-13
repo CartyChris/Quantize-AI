@@ -32,6 +32,8 @@ public final class ModelServer: @unchecked Sendable {
     public private(set) var loadSeconds: Double = 0
 
     private var process: Process?
+    /// Set when this model is being served by Ollama instead of a process of ours.
+    private var ollama: OllamaModel?
     private let lock = NSLock()
     private var tail: [String] = []
 
@@ -42,10 +44,10 @@ public final class ModelServer: @unchecked Sendable {
     }
 
     public var baseURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
-    public var apiBase: String { "http://127.0.0.1:\(port)/v1" }
+    public var apiBase: String { lock.withLock { ollama } != nil ? OllamaModel.apiBase : "http://127.0.0.1:\(port)/v1" }
     /// The value to send in the OpenAI `model` field.
-    public var modelField: String { format == .gguf ? modelURL.deletingPathExtension().lastPathComponent : "default_model" }
-    public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return process?.isRunning ?? false }
+    public var modelField: String { if let o = lock.withLock({ ollama }) { return o.id }; return format == .gguf ? modelURL.deletingPathExtension().lastPathComponent : "default_model" }
+    public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return ollama != nil || (process?.isRunning ?? false) }
 
     private static func freePort() -> Int {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -63,6 +65,23 @@ public final class ModelServer: @unchecked Sendable {
     }
 
     public func start(onLog: (@Sendable (String) -> Void)? = nil) async throws {
+        guard format == .gguf, let blob = OllamaModel.blob(for: modelURL) else { return try await startOwn(onLog: onLog) }
+        // Ollama holds this exact file too. Use our own engine when it can load it, and Ollama when it can't.
+        var own: Error?
+        if !OllamaModel.isLoneSplit(modelURL) {
+            do { return try await startOwn(onLog: onLog) } catch is CancellationError { throw CancellationError() } catch { own = error; stop() }
+        }
+        let started = Date()
+        do {
+            let o = try await OllamaModel.load(blob: blob, stem: modelURL.deletingPathExtension().lastPathComponent)
+            lock.withLock { ollama = o }
+            loadSeconds = Date().timeIntervalSince(started)
+        } catch is CancellationError { throw CancellationError() } catch {
+            throw QAIError([own, error].compactMap { $0?.localizedDescription }.joined(separator: "\n"))
+        }
+    }
+
+    private func startOwn(onLog: (@Sendable (String) -> Void)?) async throws {
         let started = Date()
         port = Self.freePort()
         let p = Process()
@@ -127,7 +146,8 @@ public final class ModelServer: @unchecked Sendable {
     }
 
     public func stop() {
-        lock.lock(); let p = process; process = nil; lock.unlock()
+        lock.lock(); let p = process, o = ollama; process = nil; ollama = nil; lock.unlock()
+        o?.unload()
         guard let p else { return }
         ServerRegistry.remove(p.processIdentifier)
         (p.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
@@ -138,6 +158,89 @@ public final class ModelServer: @unchecked Sendable {
     }
 
     deinit { stop() }
+}
+
+/// A model served by the Ollama already running on this Mac. Some files need an engine the bundled llama.cpp doesn't have.
+public struct OllamaModel: Sendable {
+    static let apiBase = host + "/v1"
+    private static let host = "http://127.0.0.1:11434"
+    private static let lock = NSLock()
+    private static var qwen4 = Set<String>()
+
+    let id: String
+
+    /// Ollama's stored copy of this file: the blob itself, or the blob the file is a hard link to.
+    static func blob(for url: URL) -> URL? {
+        let fm = FileManager.default, dir = LibraryScanner.ollamaRoot.appendingPathComponent("blobs"), file = url.resolvingSymlinksInPath()
+        if file.deletingLastPathComponent().path == dir.resolvingSymlinksInPath().path { return file }
+        func node(_ u: URL) -> [Int]? {
+            guard let a = try? fm.attributesOfItem(atPath: u.path), let n = a[.systemFileNumber] as? Int, let d = a[.systemNumber] as? Int else { return nil }
+            return [n, d]
+        }
+        guard let mine = node(file) else { return nil }
+        return ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).first { node($0) == mine }
+    }
+
+    /// One part of a split model under a name that hides the other parts, which llama.cpp refuses to load.
+    static func isLoneSplit(_ url: URL) -> Bool {
+        guard let n = (try? GGUFFile(url: url))?.metadata["split.count"]?.int, n > 1 else { return false }
+        return url.lastPathComponent.firstMatch(#"-(\d{5})-of-\d{5}\.gguf$"#) == nil
+    }
+
+    /// The Ollama name for a file. Several names can share one file: a file called "…-plain" prefers the "plain" tag.
+    public static func pick(_ models: [(name: String, digest: String)], digest: String, manifests: [String], stem: String) -> String? {
+        func known(_ name: String) -> Bool { manifests.contains { name == $0 || name.hasSuffix("/" + $0) } }
+        let mine = models.filter { $0.digest.hasSuffix(digest) || known($0.name) }.map(\.name)
+        return mine.first { stem.lowercased().hasSuffix("-" + ($0.split(separator: ":").last ?? "?").lowercased()) } ?? mine.first(where: known) ?? mine.first
+    }
+
+    static func load(blob: URL, stem: String) async throws -> OllamaModel {
+        let tags: [String: Any]
+        do { tags = try await call("/api/tags", timeout: 10) } catch {
+            try Task.checkCancellation()
+            throw QAIError("This model runs through Ollama, which isn't answering. Open Ollama, then try again.")
+        }
+        let models = (tags["models"] as? [[String: Any]]) ?? []
+        let manifests = LibraryScanner.ollamaModels().filter { $0.blob.lastPathComponent == blob.lastPathComponent }.map(\.name)
+        guard let id = pick(models.compactMap { m in (m["name"] as? String).map { ($0, m["digest"] as? String ?? "") } },
+                            digest: blob.lastPathComponent.replacingOccurrences(of: "sha256-", with: ""), manifests: manifests, stem: stem) else {
+            throw QAIError("Ollama doesn't list this model.")
+        }
+        let family = ((models.first { $0["name"] as? String == id })?["details"] as? [String: Any])?["family"] as? String ?? ""
+        if family.hasPrefix("qwen4") { _ = lock.withLock { qwen4.insert(id) } }
+        // A request without a prompt only loads the model, so "ready" means ready.
+        do { _ = try await call("/api/generate", post: ["model": id, "stream": false], timeout: 600) } catch {
+            try Task.checkCancellation()
+            throw error
+        }
+        return OllamaModel(id: id)
+    }
+
+    /// Gives the memory back right away instead of after Ollama's idle time.
+    func unload() {
+        let id = id
+        Task.detached { _ = try? await Self.call("/api/generate", post: ["model": id, "stream": false, "keep_alive": 0], timeout: 60) }
+    }
+
+    /// Qwen4's template has its own thinking levels. Left alone it thinks at the highest one, which takes minutes on a laptop.
+    static func effort(apiBase base: String, model: String, thinking: Bool?) -> String? {
+        guard base == apiBase, lock.withLock({ qwen4.contains(model) }) else { return nil }
+        return thinking == false ? "off" : "low"
+    }
+
+    private static func call(_ path: String, post body: [String: Any]? = nil, timeout: TimeInterval) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: host + path)!, timeoutInterval: timeout)
+        if let body {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let obj = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, obj["error"] == nil else { throw QAIError("Ollama could not load the model. \(obj["error"] as? String ?? "HTTP \(status)")") }
+        return obj
+    }
 }
 
 /// Remembers which model servers this app started, so a crash or force-quit cannot leave one holding memory.
@@ -229,6 +332,7 @@ public enum ChatClient {
                     if let v = params.minP { body["min_p"] = v }
                     if let v = params.repeatPenalty { body["repeat_penalty"] = v; body["repetition_penalty"] = v }
                     if let t = params.thinking { body["chat_template_kwargs"] = ["enable_thinking": t] }
+                    if let e = OllamaModel.effort(apiBase: apiBase, model: model, thinking: params.thinking) { body["reasoning_effort"] = e }
                     req.httpBody = try JSONSerialization.data(withJSONObject: body)
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
                     let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -367,6 +471,28 @@ public enum LibraryScanner {
         }
     }
 
+    static var ollamaRoot: URL { ToolLocator.home.appendingPathComponent(".ollama/models") }
+
+    /// Every model Ollama knows, and the file each one's manifest points at.
+    static func ollamaModels() -> [(name: String, blob: URL, modified: Date)] {
+        var out: [(name: String, blob: URL, modified: Date)] = []
+        guard let e = FileManager.default.enumerator(at: ollamaRoot.appendingPathComponent("manifests"), includingPropertiesForKeys: [.isRegularFileKey]) else { return out }
+        for case let f as URL in e {
+            guard (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                  let d = try? Data(contentsOf: f), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let layers = obj["layers"] as? [[String: Any]] else { continue }
+            let comps = f.pathComponents.suffix(2)
+            var display = comps.joined(separator: ":")
+            if let hash = comps.last, hash.count > 30 { display = "\(comps.first ?? "model"):\(hash.prefix(8))" }
+            let mod = ((try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date) ?? .distantPast
+            for layer in layers where (layer["mediaType"] as? String) == "application/vnd.ollama.image.model" {
+                guard let digest = layer["digest"] as? String else { continue }
+                out.append((display, ollamaRoot.appendingPathComponent("blobs/" + digest.replacingOccurrences(of: ":", with: "-")), mod))
+            }
+        }
+        return out
+    }
+
     public static func scan(outputRoot: URL, extra: [URL]) -> [LibraryModel] {
         var out: [LibraryModel] = []
         let home = ToolLocator.home
@@ -390,25 +516,8 @@ public enum LibraryScanner {
             }
         }
 
-        // Ollama: manifests point at GGUF blobs.
-        let ollama = home.appendingPathComponent(".ollama/models")
-        let manifests = ollama.appendingPathComponent("manifests")
-        if let e = FileManager.default.enumerator(at: manifests, includingPropertiesForKeys: [.isRegularFileKey]) {
-            for case let f as URL in e {
-                guard (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
-                      let d = try? Data(contentsOf: f), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-                      let layers = obj["layers"] as? [[String: Any]] else { continue }
-                let comps = f.pathComponents.suffix(2)
-                var display = comps.joined(separator: ":")
-                if let hash = comps.last, hash.count > 30 { display = "\(comps.first ?? "model"):\(hash.prefix(8))" }
-                for layer in layers where (layer["mediaType"] as? String) == "application/vnd.ollama.image.model" {
-                    guard let digest = layer["digest"] as? String else { continue }
-                    let blob = ollama.appendingPathComponent("blobs/" + digest.replacingOccurrences(of: ":", with: "-"))
-                    guard GGUFFile.isGGUF(blob) else { continue }
-                    let mod = ((try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date) ?? .distantPast
-                    out.append(LibraryModel(url: blob, name: display, format: .gguf, sizeBytes: Disk.size(of: blob), quant: "", origin: .ollama, group: "Ollama", modified: mod))
-                }
-            }
+        for o in ollamaModels() where GGUFFile.isGGUF(o.blob) {
+            out.append(LibraryModel(url: o.blob, name: o.name, format: .gguf, sizeBytes: Disk.size(of: o.blob), quant: "", origin: .ollama, group: "Ollama", modified: o.modified))
         }
 
         for u in extra { if let m = model(at: u, origin: .added, group: "Added") { out.append(m) } }

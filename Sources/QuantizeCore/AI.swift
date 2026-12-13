@@ -344,7 +344,9 @@ public struct AIClient: Sendable {
         var text = ""
         // A reply cut off by the provider's length limit is continued, not returned half-finished.
         for _ in 0..<Self.maxContinuations {
-            let obj = try await post(url, headers: headers, body: ["model": config.model, "stream": false, "messages": messages])
+            var body: [String: Any] = ["model": config.model, "stream": false, "messages": messages]
+            if let e = OllamaModel.effort(apiBase: base, model: config.model, thinking: nil) { body["reasoning_effort"] = e }
+            let obj = try await post(url, headers: headers, body: body)
             guard let choices = obj["choices"] as? [[String: Any]], let msg = choices.first?["message"] as? [String: Any] else {
                 throw QAIError("Unexpected reply shape from \(config.kind.title).")
             }
