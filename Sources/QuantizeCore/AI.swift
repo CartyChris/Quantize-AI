@@ -242,7 +242,9 @@ public struct AIClient: Sendable {
 
     private func runClaude(system: String, prompt: String) async throws -> String {
         guard let exe = ToolLocator.find("claude") else { throw QAIError("Claude Code is not installed. Install it from claude.com/claude-code, then sign in with `claude`.") }
-        var args = ["-p", "--output-format", "json", "--no-session-persistence", "--tools", "", "--system-prompt", system]
+        // The app only wants text back. Without these, every tool server and skill the user has set up for Claude Code is sent along
+        // with each request, which can be larger than the model's whole context window.
+        var args = ["-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--tools", "", "--system-prompt", system]
         if !config.model.isEmpty { args += ["--model", config.model] }
         let dir = scratchDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -250,7 +252,9 @@ public struct AIClient: Sendable {
         let r = try await runWithTimeout(exe, args: args, cwd: dir, stdin: prompt, env: ToolLocator.environment(extra: ["CLAUDE_CODE_MAX_OUTPUT_TOKENS": "64000"]))
         if let data = r.stdout.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if (obj["is_error"] as? Bool) == true {
-                throw QAIError("Claude Code: \((obj["result"] as? String) ?? "request failed"). Run `claude` in Terminal to sign in.")
+                let why = (obj["result"] as? String) ?? "request failed"
+                let signIn = ["log in", "login", "sign in", "api key", "authenticat"].contains { why.localizedCaseInsensitiveContains($0) }
+                throw QAIError("Claude Code: \(why)" + (signIn ? " Run `claude` in Terminal to sign in." : ""))
             }
             if let s = obj["result"] as? String { return s }
         }

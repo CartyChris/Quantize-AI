@@ -1,0 +1,31 @@
+# Excerpt: console output captured during the run. The full log was not kept; long lines are cut.
+[result] neuron 
+[thought] The weights line up strongly with 'par' tokens. I need to test what it actually does when the model runs, using ablation on prompts that ask for 'par' words and unrelated ones. 
+[tool] ablate {"index":4159,"kind":"neuron","layer":21,"prompts":["def add(a, b):\n    return a + b\n\ndef f(x, par","Repeat the word: parameter. parameter. param","In golf, a score equal to the course rating is called","The capital of France is","def parse_args(parser):\n    parser.add_argument('--n')\n    args = parser."],"word":"par"}
+[result] ablate 
+[error] Unknown tool ? 
+[error] Unknown tool ? 
+[thought] The first ablation was mostly quiet; test more prompts where 'par' is a plausible next token and a team-related one, to see the neuron's effect when active. 
+[tool] ablate {"index":4159,"kind":"neuron","layer":21,"prompts":["Complete with the word par: In golf, a hole in the standard number of strokes is called a","def compute(self, par","Say the word 'parent' three times: parent parent par","Our football team won the"],"word":"par"}
+[result] ablate 
+[thought] I have enough evidence from the weight reading and two ablation rounds, so I'll answer now. 
+[final] Neuron 4159 in block 21 lines up with the word piece "par" (par, Par, PAR, (par, .par), and its weights push toward those tokens [E1]. It also pushes slightly away from "team" and "screens" words [E1]. The "par" list stands out from a random direction [E1].
+
+Does it change what the model writes? Rarely, and when it does it works against its own word list.
+- On most prompts I tried, switching it of 
+
+ANSWER (Claude Code, 3 measurements)
+Neuron 4159 in block 21 lines up with the word piece "par" (par, Par, PAR, (par, .par), and its weights push toward those tokens [E1]. It also pushes slightly away from "team" and "screens" words [E1]. The "par" list stands out from a random direction [E1].
+
+Does it change what the model writes? Rarely, and when it does it works against its own word list.
+- On most prompts I tried, switching it off changed almost nothing. These included code with "par", a repeat-the-word test, golf, France, and football [E2][E3]. Its activation there was small, so it was mostly quiet [E2][E3].
+- The exception was the prompt "Complete with the word par: In golf, a hole in the standard number of strokes is". There the neuron was strongly active, at -16.5, in the top 0.1% of the block [E3]. Switching it off raised the chance of "par" from about 0.00006 to 0.0034, and the model's top pick changed from "In" to "Par" [E3]. The change was much larger than for random neurons: KL 0.65 versus a random maximum of 0.00004 [E3].
+
+So in that golf context the neuron holds the word "par" back. Its negative activation flips the sign of its push, so it suppresses "par" instead of promoting it.
+
+Caveats:
+- This is a measured effect on one prompt that strongly invokes "par". The other prompts were quiet, which doesn't show the neuron does nothing there.
+- Reading it as a brake on repeating or over-predicting "par" is my interpretation, not something I measured.
+- It's one small part of the model, and the effect is narrow.
+
+APP'S CHECK: citations all match measurements

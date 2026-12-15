@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-VERSION="1.4.2"
+VERSION="1.5.0"
 OUT="${OUT:-$ROOT/dist}"                       # OUT=… builds elsewhere, so a running copy in dist is left alone
 BUNDLE_ID="${BUNDLE_ID:-ai.quantize.app}"      # a different id keeps test settings apart from yours
 APP="$OUT/Quantize AI.app"
@@ -24,6 +24,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 cp "$BIN" "$APP/Contents/MacOS/QuantizeAI"
 cp Resources/qai_*.py Resources/calibration.txt Resources/Scenes.metallib Resources/coding_exam.json "$APP/Contents/Resources/"
+cp -R Resources/nvidia "$APP/Contents/Resources/nvidia"
 cp -R Resources/scenes "$APP/Contents/Resources/scenes"
 find Resources -name __pycache__ -prune -exec rm -rf {} +
 cp -R Resources/llama "$APP/Contents/Resources/llama"
@@ -49,7 +50,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleVersion</key><string>8</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>

@@ -96,19 +96,59 @@ final class LabStore {
     var programRounds = 3
     var programLog: [String] = []
     var program: WSPRun?
+    // Questions about the weights
+    var question = ""
+    var asking = false
+    var askNote = ""
+    var answers: [WeightAnswer] = []
+    /// Which AI answers and programs in the Lab. Empty = the one chosen for agent work in Settings.
+    var labAI = ""
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var askTask: Task<Void, Never>?
 
     init(app: AppModel) { self.app = app }
 
+    var ai: AIClient? { AIProviderKind(rawValue: labAI).flatMap { app.client(kind: $0) } ?? app.client(.agent) ?? app.client() }
+
+    /// Any connected AI answers a question about this model's weights by measuring them.
+    func ask(_ text: String? = nil) {
+        let q = (text ?? question).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !asking, !q.isEmpty, let model else { return }
+        guard let ai else { error = "Connect an AI in Settings first."; return }
+        asking = true; askNote = "Thinking"; error = nil; question = ""
+        let job = app.activity.begin("Asking about \(model.name): \(q)", provider: ai.config.kind.title)
+        let earlier = answers, tensor = selected, py = app.customPython.isEmpty ? nil : app.customPython
+        askTask = Task {
+            do {
+                let a = try await WeightExplainer.ask(ai: ai, model: model, question: q, selected: tensor, earlier: earlier, customPython: py, onStep: { s in
+                    Task { @MainActor in
+                        self.app.activity.step(job, s)
+                        if s.kind == .thought { self.askNote = s.title } else if s.kind == .tool { self.askNote = "Measuring (\(s.title))" }
+                    }
+                }, onProgress: { f, n in Task { @MainActor in self.app.activity.progress(job, f, n) } })
+                if self.model?.url == model.url { answers.append(a) }
+                app.activity.finish(job, ok: true, note: "\(a.evidence.count) measurements")
+            } catch {
+                let m = error is CancellationError ? "Stopped" : error.localizedDescription
+                if !(error is CancellationError) { self.error = m; question = q }
+                app.activity.finish(job, ok: false, note: m)
+            }
+            asking = false
+        }
+    }
+
+    func stopAsking() { askTask?.cancel() }
+
     /// The connected AI edits the weights directly from a plain-English goal, measuring every change.
     func programWeights(goal: String? = nil) {
-        guard !busy, let model, let ai = app.client(.agent) ?? app.client() else { error = "Open an MLX model and connect an AI first."; return }
+        guard !busy, let model, let ai else { error = "Open an MLX model and connect an AI first."; return }
         let g = (goal ?? programGoal).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !g.isEmpty else { error = "Describe the change you want."; return }
         busy = true; progress = 0; note = "Starting"; error = nil; program = nil; programLog = []
         let job = app.activity.begin("Programming the weights of \(model.name)", provider: ai.config.kind.title)
         app.activity.expanded = true
         let root = app.outputRoot, py = app.customPython.isEmpty ? nil : app.customPython, rounds = programRounds
+        let findings = answers.suffix(3).map { "Q: \($0.question)\nA: \($0.answer.prefix(1500))" }.joined(separator: "\n\n")
         task = Task {
             let (stream, cont) = AsyncStream<TrainEvent>.makeStream()
             let consumer = Task { @MainActor in
@@ -123,7 +163,7 @@ final class LabStore {
                 }
             }
             do {
-                let r = try await WeightProgrammer.run(ai: ai, model: model, goal: g, rounds: rounds, outputRoot: root, customPython: py) { cont.yield($0) }
+                let r = try await WeightProgrammer.run(ai: ai, model: model, goal: g, rounds: rounds, outputRoot: root, customPython: py, findings: findings) { cont.yield($0) }
                 cont.finish(); await consumer.value
                 program = r
                 app.activity.finish(job, ok: true, note: String(format: "Goal tests %.0f%% → %.0f%%", r.baseline, r.best))
@@ -184,6 +224,7 @@ final class LabStore {
                 case .success(let m):
                     self.model = m; self.stats = [:]; self.selected = nil; self.grid = nil; self.gridFor = nil
                     self.importance = []; self.ops = []; self.lastOutput = nil; self.sparse = nil
+                    self.stopAsking(); self.answers = []; self.program = nil
                     self.app.section = .lab
                     self.loadStats()
                 case .failure(let e): self.error = e.localizedDescription
@@ -801,6 +842,11 @@ enum AgentTools {
                 let rounds = (run.gym ?? []).map { "round \($0.round): exam \(Int($0.examPrefs ?? $0.examSFT ?? 0))%, \($0.kept ? "kept" : "set aside")" }.joined(separator: "; ")
                 return String(format: "Exam pass rate %.0f%% → %.0f%%. ", run.baseline?.score ?? 0, run.after?.score ?? 0) + rounds + (run.fusedPath.map { ". Improved model: \($0)" } ?? "")
             },
+            tool("ask_weights", "Answer a question about what a model's weights do (a neuron, attention head, block, tensor or word), by measuring the model. Read-only. Returns the answer, its evidence and the app's own check of the citations.", #"{"model": "<name or path>", "question": string}"#) { a in
+                guard let ai = app.client(.agent) ?? app.client() else { throw QAIError("Connect an AI in Settings first.") }
+                let r = try await WeightExplainer.ask(ai: ai, model: try ModelInspector.inspect(try resolve(app, str(a, "model"))), question: str(a, "question"), customPython: app.customPython)
+                return r.answer + "\n\nAPP'S CHECK: " + (r.warnings.isEmpty ? "every citation matches a measurement." : r.warnings.joined(separator: " "))
+            },
             tool("program_weights", "Weight-space programming: change an MLX model by editing its weights directly (no training). You turn the goal into tests, read a dossier of its weights and activations, write edit programs; each is measured and kept only if it helps. Blocks; returns before/after test scores and the new model's path.", #"{"model": "<name or path>", "goal": "<the change, in plain English>", "rounds": number}"#) { a in
                 let url = try resolve(app, str(a, "model"))
                 app.lab.open(url)
@@ -812,6 +858,12 @@ enum AgentTools {
                 if let e = app.lab.error { throw QAIError(e) }
                 guard let r = app.lab.program else { return "Finished." }
                 return String(format: "Goal tests %.0f%% → %.0f%%, control %.0f%% → %.0f%%. ", r.baseline, r.best, r.baselineControl, r.bestControl) + r.rounds.map { "Round \($0.round) (\($0.kept ? "kept" : "rejected")): \($0.ops.joined(separator: "; "))" }.joined(separator: " ") + (r.outputPath.map { " New model: \($0)" } ?? " Nothing was kept.")
+            },
+            tool("nvidia_kit", "Write a folder that fine-tunes and serves a model on a Linux machine with an NVIDIA GPU (CUDA PyTorch + bitsandbytes QLoRA, vLLM, TensorRT-LLM, Docker). It only writes files; the user starts it from the NVIDIA screen.", #"{"base": "<Hugging Face id of the original model>", "name": "<short-name>", "dataset": "<dataset id>"}"#) { a in
+                app.nvidia.config.baseModel = str(a, "base"); app.nvidia.config.runName = str(a, "name")
+                if !str(a, "dataset").isEmpty { app.train.selectedDataset = str(a, "dataset") }
+                app.section = .nvidia
+                return "Wrote \(try app.nvidia.writeKit().path). Nothing has been run."
             },
             tool("export_model", "Register a model with another app: target \"ollama\" (GGUF) or \"lmstudio\".", #"{"model": "<name or path>", "target": "ollama|lmstudio"}"#) { a in
                 let url = try resolve(app, str(a, "model"))
@@ -834,7 +886,7 @@ enum AgentTools {
                 if let v = a["theme_colors"] as? Bool { app.sceneThemed = v }
                 return "Scene \(app.sceneKind.title), theme \(app.theme), \(app.appearance) appearance, strength \(Int(app.sceneStrength * 100))%."
             },
-            tool("open_screen", "Show a screen to the user: quantize, library, discover, lab, train, brain, chat, compare or activity.", #"{"screen": string}"#) { a in
+            tool("open_screen", "Show a screen to the user: quantize, library, discover, lab, train, brain, chat, compare, activity or nvidia.", #"{"screen": string}"#) { a in
                 guard let s = AppSection(rawValue: str(a, "screen")) else { throw QAIError("Unknown screen.") }
                 app.section = s
                 return "Showing \(s.title)."

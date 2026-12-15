@@ -118,13 +118,13 @@ public enum WeightProgrammer {
         return lines.joined(separator: "\n")
     }
 
-    public static func run(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String? = nil, sweep: Bool = true, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
+    public static func run(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String? = nil, sweep: Bool = true, findings: String = "", emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
         try await Tracer.span("Weight program: " + String(goal.prefix(60)), kind: .run, input: goal, output: { String(format: "goal %.0f%% → %.0f%%", $0.baseline, $0.best) }) {
-            try await runUntraced(ai: ai, model: model, goal: goal, rounds: rounds, outputRoot: outputRoot, customPython: customPython, sweep: sweep, emit: emit)
+            try await runUntraced(ai: ai, model: model, goal: goal, rounds: rounds, outputRoot: outputRoot, customPython: customPython, sweep: sweep, findings: findings, emit: emit)
         }
     }
 
-    static func runUntraced(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String?, sweep: Bool, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
+    static func runUntraced(ai: AIClient, model: SourceModel, goal: String, rounds: Int, outputRoot: URL, customPython: String?, sweep: Bool, findings: String, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> WSPRun {
         guard model.format != .gguf else { throw QAIError("Weight programming edits MLX or Safetensors models. Find the MLX version in Discover, program it, then quantize the result.") }
         guard let rt = await Engines.detectMLX(customPython: customPython) else { throw QAIError("Weight programming needs the MLX runtime. Open Settings → Engines to install it.") }
         let fm = FileManager.default
@@ -187,6 +187,7 @@ public enum WeightProgrammer {
                 MODEL DOSSIER
                 \(dossier)
 
+                \(findings.isEmpty ? "" : "MEASURED EARLIER, WHILE ANSWERING THE USER'S QUESTIONS ABOUT THIS MODEL\n\(findings)\n")
                 FAILING GOAL TESTS (before editing)
                 \(failing)
                 \(history.isEmpty ? "" : "\nEARLIER PROGRAMS AND THEIR RESULTS\n" + history.joined(separator: "\n"))

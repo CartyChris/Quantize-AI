@@ -1,0 +1,9 @@
+# Excerpt: console output captured during the run. The full log was not kept; long lines are cut.
+[   14s]    Goal tests: 10 · control tests: 6
+[   79s] AI: Round 1: goal tests 40%, control 67% (as written) — kept.
+[   86s] AI: Round 2: Round 1 halved the filler rows, and the model then switched to 'Of course' (or kept 'Certainly' or 'Sure,'). So I'm suppressing the fillers harder (0.2) and mildly damping 'Of' (0.6) to catch that fallback without much risk to control prompts. The rest of the model is left alone.
+[  108s] AI: Round 2: goal tests 60%, control 67% (as written) — kept.
+RESULT goal 30% -> 60%, control 67% -> 67%, saved: <tmp>/wsp-claude/Qwen2.5-Coder-0.5B-Instruct-MLX-slim22L/Qwen2.5-Coder-0.5B-Instruct-MLX-slim22L-MLX-weight-program-F4BC
+round 1 goal 40% control 66% kept true: output rows of 16 tokens (Certainly, Sure, Absolutely, Great) scaled by 0.5 (shared with the input embedding); (best of 3 strengths: as written)
+round 2 goal 60% control 66% kept true: output rows of 16 tokens (Certainly, Sure, Absolutely, Great) scaled by 0.2 (shared with the input embedding); output rows of 4 tokens (Of) scaled by 0.6 (shared with the input embedding); (best of 3 strengths: as written)
+   why: Round 1 halved the filler rows, and the model then switched to 'Of course' (or kept 'Certainly' or 'Sure,'). So I'm suppressing the fillers harder (0.2) and mildly damping 'Of' (0.6) to catch that fallback without much risk to control prompts. The rest of the model is left alone.

@@ -1,0 +1,21 @@
+# Excerpt: console output captured during the run. The full log was not kept; long lines are cut.
+[    2s] == Codex is turning the goal into behaviour tests
+[   46s]    Goal tests: 12 · control tests: 6
+[   46s] == Measuring the model as it is
+[   56s] AI: Before editing: 17% of the goal's tests pass, 67% of control tests.
+[   56s] == Reading the weights and comparing activity
+[   60s] == Round 1 of 2 · Codex writes a weight program
+[   67s] AI: Round 1: Target the two observed filler openings directly with modest token-row attenuation, preserving the broader attention and MLP circuits because the activity contrasts do not establish that they cause filler. Keep the adjustment conservative because embeddings are tied, and evaluate factual accuracy and control retention separately.
+[   86s]    Round 1, as written: goal 25%, control 66%
+[  100s]    Round 1, half strength: goal 25%, control 66%
+[  113s]    Round 1, 1.5× strength: goal 25%, control 66%
+[  113s] AI: Round 1: goal tests 25%, control 67% (as written) — kept.
+[  113s] == Round 2 of 2 · Codex writes a weight program
+[  122s] AI: Round 2: The previous token-row edit displaced filler into alternative openings without improving goal accuracy. Attenuate two highly selective MLP neurons in adjacent blocks, 7:4170 and 8:2652, whose goal-related activity is 33× and 11× their neutral activity, respectively, to test whether they drive the conversational preamble while limiting disruption to control tasks.
+[  136s]    Round 2, as written: goal 16%, control 66%
+[  143s] AI: Round 2: goal tests 17%, control 67% (as written) — rejected.
+RESULT goal 17% -> 25%, control 67% -> 67%, saved: <tmp>/wsp-codex/Qwen2.5-Coder-0.5B-Instruct-MLX-slim22L/Qwen2.5-Coder-0.5B-Instruct-MLX-slim22L-MLX-weight-program-B2BB
+round 1 goal 25% control 66% kept true: output rows of 8 tokens (Certainly, Sure) scaled by 0.88 (shared with the input embedding); (best of 3 strengths: as written)
+   why: Target the two observed filler openings directly with modest token-row attenuation, preserving the broader attention and MLP circuits because the activity contrasts do not establish that they cause filler. Keep the adjustment conservative because embeddings are tied, and evaluate factual accuracy and control retention separately.
+round 2 goal 16% control 66% kept false: layer 7: scaled 1 MLP neurons by 0.65; layer 8: scaled 1 MLP neurons by 0.65; (best of 3 strengths: as written)
+   why: The previous token-row edit displaced filler into alternative openings without improving goal accuracy. Attenuate two highly selective MLP neurons in adjacent blocks, 7:4170 and 8:2652, whose goal-related activity is 33× and 11× their neutral activity, respectively, to test whether they drive the conversational preamble while limiting disruption to control tasks.

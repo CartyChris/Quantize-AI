@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+- **Ask about a model's weights** (Weight Lab → Ask About These Weights): pick any connected AI and ask what a neuron, block or tensor does. It answers by measuring: reading neurons as words against a random-direction baseline, finding what text excites them, and switching parts off next to random controls. Every claim cites a measurement, and the app checks the citations itself. GGUF models support the weight readings only; switching parts off needs an MLX or Safetensors model.
+- **Findings carry over:** what was measured while asking is passed on when you then program the weights, and you can choose the AI for each.
+- **NVIDIA screen:** prepares CUDA work on the Mac and runs it on your own Linux GPU machine over SSH: QLoRA with PyTorch and bitsandbytes (FlashAttention kernels through PyTorch, the flash-attn package optional), then serving with vLLM or TensorRT-LLM in Docker. You can also save the kit as a folder. "Rehearse Here" runs the real training script on the Mac with a tiny stand-in model. **Not yet run on a real NVIDIA GPU.**
+- **Claude Code fix:** the app no longer loads all of your Claude plugins, skills and tool servers into every request, which could fail with "Prompt is too long".
+- **Command line:** `qai explain` and `qai nvidia`. `qai selftest` now also checks citation checking and the NVIDIA input checks (18 checks).
+
 ## 1.4.2
 - **Models only Ollama can run:** when a GGUF is also stored in Ollama and the built-in engine can't load it (for example one part of a split model under a single-file name), Chat, Compare and the local AI use Ollama's server on this Mac instead. The file is matched to Ollama's copy by its blob, so nothing is copied. If Ollama isn't running, the app says so.
 - **Memory comes back at once:** unloading such a model asks Ollama to free it right away, instead of after its idle timeout.

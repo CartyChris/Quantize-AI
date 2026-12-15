@@ -781,10 +781,10 @@ public enum AgentRunner {
         }
     }
 
-    static func runUntraced(ai: AIClient, goal: String, tools: [AgentTool], context: String, maxSteps: Int, onStep: @escaping @Sendable (AgentStep) -> Void) async throws -> String {
+    static func runUntraced(ai: AIClient, goal: String, tools: [AgentTool], context: String, maxSteps: Int, role: String? = nil, onStep: @escaping @Sendable (AgentStep) -> Void) async throws -> String {
         let toolList = tools.map { "- \($0.name) \($0.args) — \($0.summary)" }.joined(separator: "\n")
         let system = """
-        You are the operator of Quantize AI, a macOS studio for quantizing, editing, training and running local language models. You act for the user by calling the app's tools, one per turn, until the goal is done.
+        \(role ?? "You are the operator of Quantize AI, a macOS studio for quantizing, editing, training and running local language models. You act for the user by calling the app's tools, one per turn, until the goal is done.")
 
         TOOLS
         \(toolList)
@@ -800,10 +800,14 @@ public enum AgentRunner {
         var transcript = "CURRENT STATE\n\(context)\n\nGOAL\n\(goal)\n"
         for step in 1...max(1, maxSteps) {
             try Task.checkCancellation()
-            let reply = try await ai.complete(system: system, prompt: transcript + "\nSTEP \(step) of at most \(maxSteps). Reply with your next JSON object.")
+            let next = role != nil && step == maxSteps ? "This is the last step: reply with your final answer now, from the evidence you have." : "Reply with your next JSON object."
+            let reply = try await ai.complete(system: system, prompt: transcript + "\nSTEP \(step) of at most \(maxSteps). \(next)")
+            // Small local models often just answer. With a custom role that is a usable final answer, not an error.
+            // Tool-call markup in some other format is neither: ask again.
+            if role != nil, JSONExtract.firstObject(in: reply) == nil, reply.count > 80, !reply.contains("<invoke"), !reply.contains("<tool") { onStep(AgentStep(.final, reply)); return reply }
             guard let json = JSONExtract.firstObject(in: reply), let data = json.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                transcript += "\nSTEP \(step): your reply was not valid JSON. Reply with one JSON object only.\n"
+                transcript += "\nSTEP \(step): your reply was not valid JSON, so nothing was run. Reply with one JSON object only, as plain text in the form shown above; no other tool-call format works here.\n"
                 onStep(AgentStep(.error, "Reply was not valid JSON", String(reply.prefix(300))))
                 continue
             }

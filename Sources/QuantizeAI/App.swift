@@ -39,7 +39,7 @@ struct QuantizeAIApp: App {
             CommandGroup(after: .sidebar) {
                 Divider()
                 ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
-                    Button(s.title) { app.section = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                    Button(s.title) { app.section = s }.keyboardShortcut(KeyEquivalent(Character("\((i + 1) % 10)")))
                 }
                 Divider()
                 Menu("3D Scene") {
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             app?.chat.unload()
             ServerRegistry.killAll()
-            app?.quantize.cancel(); app?.train.cancel(); app?.compare.stop(); app?.agent.stop(); app?.lab.cancel(); app?.discover.cancelAll(); app?.toolServers.stopAll()
+            app?.quantize.cancel(); app?.train.cancel(); app?.compare.stop(); app?.agent.stop(); app?.lab.cancel(); app?.lab.stopAsking(); app?.nvidia.disconnect(); app?.discover.cancelAll(); app?.toolServers.stopAll()
         }
     }
 
@@ -184,6 +184,7 @@ struct RootView: View {
                 case .discover: DiscoverView()
                 case .lab: LabView()
                 case .train: TrainView()
+                case .nvidia: NvidiaView()
                 case .brain: BrainView()
                 case .chat: ChatView()
                 case .compare: CompareView()
@@ -253,7 +254,7 @@ struct SidebarView: View {
                 ForEach([AppSection.quantize, .library, .discover]) { row($0) }
             } header: { Text("Models") }
             Section {
-                ForEach([AppSection.lab, .train, .brain]) { row($0) }
+                ForEach([AppSection.lab, .train, .nvidia, .brain]) { row($0) }
             } header: { Text("Improve") }
             Section {
                 ForEach([AppSection.chat, .compare]) { row($0) }
@@ -277,7 +278,7 @@ struct SidebarView: View {
             Text(s.title)
             Spacer(minLength: 0)
             if s == .quantize, app.quantize.isRunning { ProgressView().controlSize(.small) }
-            if (s == .train && app.train.busy) || (s == .lab && app.lab.busy) { ProgressView().controlSize(.small) }
+            if (s == .train && app.train.busy) || (s == .lab && (app.lab.busy || app.lab.asking)) || (s == .nvidia && app.nvidia.busy) { ProgressView().controlSize(.small) }
             if s == .library, !app.library.isEmpty { Text("\(app.library.count)").font(.caption).foregroundStyle(.tertiary).monospacedDigit() }
             if s == .chat, app.chat.status == .ready { Circle().fill(Theme.fit(.comfortable)).frame(width: 7, height: 7) }
         }

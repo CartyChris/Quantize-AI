@@ -15,6 +15,8 @@ A native macOS app (SwiftUI, Apple silicon, macOS 14+) for shrinking, testing, t
 | **Train → other methods** | Plain fine-tuning on golden traces, self-improving campaigns, and prompt coaching (works for GGUF too). |
 | **Weight Lab** | 3D view of every tensor, statistics, and direct edits: scale, prune, clip, drop/duplicate/grow blocks, sparse-active (mixture-of-experts) conversion, and merging specialists. |
 | **Weight Lab → Program the Weights** | Weight-space programming: from a plain-English goal, your AI writes behaviour tests, reads a dossier of the model's weights and contrasting activations, and writes direct edits to neurons, heads, rows or single values. No gradient descent and no training data. Each edit is measured, and kept only if the tests improve while control behaviour holds. |
+| **Weight Lab → Ask About These Weights** | Ask any connected AI what a neuron, block or tensor does. It answers from measurements on the model (words a neuron pushes toward, text that excites it, what changes when it's switched off, all against random controls), and the app checks that each citation matches a real measurement. |
+| **NVIDIA** | For CUDA-only software a Mac can't run: PyTorch + bitsandbytes QLoRA, vLLM and TensorRT-LLM in Docker, on your own Linux GPU machine over SSH or as a saved kit. The training script can be rehearsed on the Mac first. **Not yet run on a real NVIDIA GPU**; see [the kit's README](Resources/nvidia/README.md). |
 | **Brain, Discover, Agent** | A local knowledge and training-data store, Hugging Face search and download, and an agent (⌘K) with about 30 app tools plus any MCP tool servers you add. |
 | **Looks** | Eight procedural Metal 3D backgrounds, themes, light and dark mode, an optional pet. |
 
@@ -33,6 +35,8 @@ These numbers come from the logs in [`docs/evidence`](docs/evidence) and can be 
 - **Fine-tuning did not improve this 0.5B student** in any of five configurations. The gate kept the original model each time, so no worse model was ever saved. Larger students (1.5B and up) were not tested here. The first configuration's learning rate (1e-4) was too high and damaged the model; the default is now gentler.
 - **Behaviour voting gave a modest real gain** with no training: one more problem solved and 2.3 more points of hidden tests passed. It's available in Chat as "Pick Code by What It Does".
 - **Weight-space programming** (goal: "stop starting replies with filler like 'Certainly!'") went 70% → 80% in the first run and 60% → 70% in the second, with control tests unchanged both times (tests are rewritten each run). In run 2 the winning edit came from the new strength sweep: Claude's own strength changed nothing, and 1.5× of it worked.
+- **More weight-programming runs (1.5.0)**, same goal, on a copy of the student with 22 of its 24 blocks: Claude went 30% → 60% (10 tests) and Codex 17% → 25% (12 tests, so one more test passed), with control tests unchanged.
+- **Asking about weights:** asked about one neuron, Claude found it holds back the word "par": switching it off raised that word's chance from about 0.006% to 0.34% on one prompt, far beyond the random controls, and had almost no effect on most other prompts ([log](docs/evidence/ask-weights-claude.log)).
 - **No cut-offs:** against a server capped at 40 tokens per reply, the API path kept continuing and returned 2,175 words.
 - **Self-tests:** `qai selftest` checks the trace warnings (each with a positive and a negative case) and the partial-credit grader. `scripts/validate_exam.py` prints `VALID 36/36`.
 
@@ -46,7 +50,7 @@ These numbers come from the logs in [`docs/evidence`](docs/evidence) and can be 
 
 ```bash
 scripts/build_engines.sh          # builds llama.cpp tools from source into Resources/bin, fetches uv
-scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.4.2.dmg
+scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.5.0.dmg
 ```
 
 The release DMG is ad-hoc signed, not notarized. On first launch, right-click the app and choose Open.

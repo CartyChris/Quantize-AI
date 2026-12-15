@@ -4,13 +4,14 @@ import PDFKit
 import QuantizeCore
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case quantize, library, discover, lab, train, brain, chat, compare, activity
+    case quantize, library, discover, lab, train, brain, chat, compare, activity, nvidia
     var id: String { rawValue }
     var title: String {
         switch self {
         case .discover: return "Discover"
         case .lab: return "Weight Lab"
         case .train: return "Train"
+        case .nvidia: return "NVIDIA"
         case .brain: return "Brain"
         case .quantize: return "Quantize"
         case .library: return "Library"
@@ -24,6 +25,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .discover: return "sparkle.magnifyingglass"
         case .lab: return "cube.transparent.fill"
         case .train: return "graduationcap.fill"
+        case .nvidia: return "server.rack"
         case .brain: return "brain.head.profile"
         case .quantize: return "square.stack.3d.down.forward.fill"
         case .library: return "books.vertical.fill"
@@ -176,6 +178,8 @@ final class AppModel {
     @ObservationIgnored private var _agent: AgentStore?
     @ObservationIgnored private var _activity: ActivityCenter?
     var lab: LabStore { _lab! }
+    @ObservationIgnored private var _nvidia: NvidiaStore?
+    var nvidia: NvidiaStore { _nvidia! }
     var train: TrainStore { _train! }
     var agent: AgentStore { _agent! }
     var activity: ActivityCenter { _activity! }
@@ -237,6 +241,7 @@ final class AppModel {
         }
         _discover = DiscoverStore(app: self)
         _lab = LabStore(app: self)
+        _nvidia = NvidiaStore(app: self)
         _train = TrainStore(app: self)
         _agent = AgentStore(app: self)
         _toolServers = ToolServerStore(app: self)
@@ -283,7 +288,7 @@ final class AppModel {
         return AIClient(config: AIProviderConfig(kind: .local, model: s.modelField, baseURL: s.apiBase), apiKey: "local")
     }
 
-    private func client(kind: AIProviderKind) -> AIClient? {
+    func client(kind: AIProviderKind) -> AIClient? {
         _ = keyRevision
         var c: AIClient
         if kind == .local {

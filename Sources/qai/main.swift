@@ -314,6 +314,24 @@ Task {
             }
             print(String(format: "RESULT goal %.0f%% -> %.0f%%, control %.0f%% -> %.0f%%, saved: %@", run.baseline, run.best, run.baselineControl, run.bestControl, run.outputPath ?? "nothing kept"))
             for r in run.rounds { print("round \(r.round) goal \(Int(r.score))% control \(Int(r.control))% kept \(r.kept): \(r.ops.joined(separator: "; "))\n   why: \(r.why)") }
+        case "explain": // explain <model> "question" [--ai codex] [--steps 12] [--tensor NAME] : ask an AI about a model's weights
+            let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
+            guard let ai = client(flag("--ai") ?? "claudeCode") else { die("no AI") }
+            let r = try await WeightExplainer.ask(ai: ai, model: m, question: args[2], selected: flag("--tensor"), maxSteps: Int(flag("--steps") ?? "") ?? 12, onStep: { print("[\($0.kind.rawValue)] \($0.title.prefix(400)) \($0.kind == .tool ? $0.detail : "")") })
+            print("\nANSWER (\(r.by), \(r.evidence.count) measurements)\n\(r.answer)\n\nAPP'S CHECK: \(r.warnings.isEmpty ? "citations all match measurements" : r.warnings.joined(separator: " "))")
+        case "nvidia": // nvidia export|rehearse|check|train|vllm|trtllm|test|fetch|stop --base ID --name RUN [--data DIR] [--host H] [--out DIR]
+            var c = NvidiaKitConfig(); c.runName = flag("--name") ?? "test"; c.baseModel = flag("--base") ?? ""
+            if let v = flag("--max-seq").flatMap(Int.init) { c.maxSeq = v }
+            let data = flag("--data").map { URL(fileURLWithPath: $0) }, out = URL(fileURLWithPath: flag("--out") ?? "./out")
+            if args[1] == "rehearse" { guard let data else { die("--data DIR") }; print(try await NvidiaKit.rehearse(c, dataset: data)); break }
+            if args[1] == "export" { print(try NvidiaKit.export(c, dataset: data, to: out).path); break }
+            let h = try NvidiaHost(host: flag("--host") ?? "", kit: out.appendingPathComponent("nvidia-kit-\(c.runName)"))
+            switch args[1] {
+            case "train": try await h.upload(); let r = try await h.train { e in switch e { case .log(let s): print("  " + s); case .progress(_, let n): print("  … " + n); default: break } }; print("TRAINED \(r.before) -> \(r.after)")
+            case "fetch": print(try await h.fetch(into: out).path)
+            case "check": try await h.upload(); print(try await h.sh("check"))
+            default: print(try await h.sh(args[1]))
+            }
         case "importcode": // importcode <hf dataset> --brain DIR [--limit 50]
             let brain = Brain(root: URL(fileURLWithPath: flag("--brain") ?? "./Brain"))
             let ds = brain.datasets().first { $0.id == "code-gym" } ?? brain.createDataset(name: "Code Gym", goal: "Write correct Python code", teacher: "")
@@ -338,6 +356,7 @@ Task {
                           "The bug is an off-by-one in the window: use range(len(xs) - k + 1) so the last window is included.",
                           "Final answer: a heap of size k keeps the k largest values; total cost O(n log k), memory O(k), tested on three cases."]
             let tags = [(name: "m:plain", digest: "aa"), (name: "m:fast", digest: "aa"), (name: "other:latest", digest: "bb")]
+            let proof = [WeightEvidence(id: 1, tool: "neuron", args: "{\"index\":12,\"layer\":3}", result: "par"), WeightEvidence(id: 2, tool: "ablate", args: "{}", result: "0.2")]
             let checks: [(String, Bool)] = [
                 ("circular fires on a repeated step", await run([loop, loop + " Again."]).contains("circular")),
                 ("circular quiet on varied steps", !(await run(varied)).contains("circular")),
@@ -349,6 +368,12 @@ Task {
                 ("ollama: file ending in a tag picks that tag", OllamaModel.pick(tags, digest: "aa", manifests: ["m:fast"], stem: "M-35B-plain") == "m:plain"),
                 ("ollama: otherwise picks the stored name", OllamaModel.pick(tags, digest: "aa", manifests: ["m:fast"], stem: "sha256-aa") == "m:fast"),
                 ("ollama: never picks a different file", OllamaModel.pick(tags, digest: "cc", manifests: [], stem: "x-plain") == nil),
+                ("weights: no evidence is flagged", !WeightExplainer.check("It handles grammar.", []).isEmpty),
+                ("weights: invented citation is flagged", WeightExplainer.check("Neuron 12 does X [E9].", proof).contains { $0.contains("E9") }),
+                ("weights: unmeasured neuron is flagged", WeightExplainer.check("Neuron 777 says par [E1].", proof).contains { $0.contains("777") }),
+                ("weights: a cited, measured answer is clean", WeightExplainer.check("Neuron 12 pushes “par” [E1, E2].", proof).isEmpty),
+                ("nvidia: ssh options cannot be smuggled in as a host", (try? NvidiaHost(host: "-oProxyCommand=x", kit: URL(fileURLWithPath: "/nvidia-kit-a"))) == nil && (try? NvidiaHost(host: "me@10.0.0.2", kit: URL(fileURLWithPath: "/nvidia-kit-a"))) != nil),
+                ("nvidia: a Hugging Face name is accepted, a GGUF is refused", NvidiaKit.problem(with: "Qwen/Qwen2.5-7B-Instruct") == nil && NvidiaKit.problem(with: "/x/model.gguf") != nil),
                 ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
             ]
             let t = CodeTask(skill: "s", entry: "f", prompt: "", tests: "assert f(1) == 2\nassert f(2) == 4\nx = 3\nassert f(x) == 7")

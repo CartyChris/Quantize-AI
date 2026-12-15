@@ -286,6 +286,7 @@ struct LabInspector: View {
         @Bindable var lab = app.lab
         VStack(alignment: .leading, spacing: 14) {
             if let name = lab.selected, let t = model.tensors.first(where: { $0.name == name }) { tensorCard(t, lab) }
+            AskWeightsCard(model: model)
             if model.format != .gguf { WeightProgramCard() }
 
             Card {
@@ -526,6 +527,99 @@ struct ModelPickerEmpty: View {
     }
 }
 
+// MARK: - Asking about the weights
+
+struct AskWeightsCard: View {
+    @Environment(AppModel.self) private var app
+    let model: SourceModel
+
+    private var ideas: [String] {
+        if app.lab.selected != nil { return ["What does this tensor do?", "What stands out in it?"] }
+        return model.format == .gguf ? ["Which neurons in block \(model.layerCount * 3 / 4) push toward “Paris”?", "Which tensors look unusual?"]
+            : ["Which blocks matter most for “What is the capital of France?”", "Which neurons push toward “Paris”, and do they matter?"]
+    }
+
+    var body: some View {
+        @Bindable var lab = app.lab
+        Card(highlighted: lab.asking) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Ask About These Weights", systemImage: "questionmark.bubble").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    LabAIPicker()
+                }
+                Text(model.format == .gguf
+                     ? "Your AI reads this model’s real weights to answer. GGUF parts can be read but not switched off here, so what they do while running stays untested; open the MLX or Safetensors version for that."
+                     : "Your AI answers by measuring: reading neurons as words, seeing which text excites them, and switching parts off to see what changes. It can’t edit anything from here.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                ForEach(lab.answers) { a in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(a.question).font(.system(size: 12.5, weight: .semibold)).textSelection(.enabled)
+                        MarkdownText(text: a.answer).font(.system(size: 12.5))
+                        ForEach(a.warnings, id: \.self) { w in
+                            Label(w, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Theme.fit(.tight)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !a.evidence.isEmpty {
+                            DisclosureGroup {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(a.evidence) { e in
+                                        Text("E\(e.id)  \(e.tool) \(e.args)").font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                        Text(e.result).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(14)
+                                    }
+                                }
+                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            } label: { Text("\(a.evidence.count) measurement\(a.evidence.count == 1 ? "" : "s") · answered by \(a.by)").font(.system(size: 11)).foregroundStyle(.secondary) }
+                        }
+                    }
+                    Divider()
+                }
+                TextField(lab.answers.isEmpty ? "e.g. What does neuron 120 in block 5 do?" : "Ask a follow-up", text: $lab.question, axis: .vertical)
+                    .textFieldStyle(.plain).font(.system(size: 12.5)).lineLimit(1...4).onSubmit { lab.ask() }
+                    .padding(8).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.fill))
+                if lab.asking {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(lab.askNote).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                        Spacer()
+                        Button("Stop") { lab.stopAsking() }.buttonStyle(SoftButtonStyle())
+                    }
+                } else {
+                    HStack(alignment: .top) {
+                        if lab.answers.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(ideas, id: \.self) { i in Button(i) { lab.question = i }.buttonStyle(.link).font(.system(size: 11)).lineLimit(1).truncationMode(.middle) }
+                            }
+                        } else { Button("Clear") { lab.answers = [] }.buttonStyle(.link).font(.system(size: 11)) }
+                        Spacer()
+                        Button { lab.ask() } label: { Label("Ask", systemImage: "arrow.up.circle.fill") }
+                            .buttonStyle(SoftButtonStyle(tint: Theme.indigo))
+                            .disabled(lab.question.trimmingCharacters(in: .whitespaces).isEmpty || lab.ai == nil)
+                    }
+                }
+                if lab.ai == nil { Text("Connect an AI in Settings to ask.").font(.system(size: 11)).foregroundStyle(.secondary) }
+                if let e = lab.error { Label(e, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Theme.fit(.tight)).textSelection(.enabled) }
+            }
+        }
+    }
+}
+
+/// Chooses which connected AI answers and programs in the Lab.
+struct LabAIPicker: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        @Bindable var lab = app.lab
+        Menu {
+            Picker("AI", selection: $lab.labAI) {
+                Text("Agent AI from Settings").tag("")
+                ForEach(AIProviderKind.allCases.filter { app.client(kind: $0) != nil }) { Label($0.title, systemImage: $0.symbol).tag($0.rawValue) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+        } label: { Text(lab.ai?.config.kind.title ?? "No AI").font(.system(size: 11)) }
+            .menuStyle(.borderlessButton).fixedSize().disabled(lab.asking || lab.busy)
+            .help("Which AI answers here. To use a model on this Mac, load it in Chat first.")
+    }
+}
+
 // MARK: - Weight-space programming
 
 struct WeightProgramCard: View {
@@ -535,7 +629,12 @@ struct WeightProgramCard: View {
         @Bindable var lab = app.lab
         Card(highlighted: lab.program != nil) {
             VStack(alignment: .leading, spacing: 10) {
-                Label("Program the Weights", systemImage: "wand.and.sparkles").font(.system(size: 14, weight: .semibold))
+                HStack {
+                    Label("Program the Weights", systemImage: "wand.and.sparkles").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    LabAIPicker()
+                }
+                if !lab.answers.isEmpty { Text("The answers above are passed along as findings.").font(.system(size: 11)).foregroundStyle(.secondary) }
                 Text("Describe a change. Your AI writes tests for it, reads the model's weights and which neurons and heads respond to it, then edits those weights directly: no training, no data. Every edit is measured, and kept only if the tests improve while ordinary behaviour holds.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 TextField("e.g. Stop starting replies with “Certainly!”", text: $lab.programGoal, axis: .vertical)
@@ -546,7 +645,7 @@ struct WeightProgramCard: View {
                     Spacer()
                     Button { lab.programWeights() } label: { Label("Program", systemImage: "wand.and.sparkles") }
                         .buttonStyle(SoftButtonStyle(tint: Theme.indigo))
-                        .disabled(lab.busy || lab.programGoal.trimmingCharacters(in: .whitespaces).isEmpty || (app.client(.agent) ?? app.client()) == nil)
+                        .disabled(lab.busy || lab.programGoal.trimmingCharacters(in: .whitespaces).isEmpty || lab.ai == nil)
                 }
                 if !lab.programLog.isEmpty, lab.busy || lab.program != nil {
                     VStack(alignment: .leading, spacing: 4) {
