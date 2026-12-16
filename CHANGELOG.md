@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+In the source, not yet in a downloadable build.
+
+- **Chat:** a streaming reply is redrawn about 25 times a second instead of once per token. Each redraw re-reads the whole reply, so long answers used to get slower as they grew.
+- **Chat history:** finishing a reply updates that one chat instead of re-reading every saved chat from disk. Chats are now saved atomically, so a crash mid-save cannot leave half a file.
+- **Tool output:** splitting output into lines no longer rescans what it has already seen. One 4 MB line went from 0.485 s to 0.006 s, and 60,000 log lines from 0.053 s to 0.007 s, with identical results on 3,000 random inputs.
+- **GGUF files:** reading a header skips vocabulary text it was going to throw away.
+
+The chat changes compile and were reviewed, but have not been timed or watched in the running app.
+
 ## 1.5.0
 - **Ask about a model's weights** (Weight Lab → Ask About These Weights): pick any connected AI and ask what a neuron, block or tensor does. It answers by measuring: reading neurons as words against a random-direction baseline, finding what text excites them, and switching parts off next to random controls. Every claim cites a measurement, and the app checks the citations itself. GGUF models support the weight readings only; switching parts off needs an MLX or Safetensors model.
 - **Findings carry over:** what was measured while asking is passed on when you then program the weights, and you can choose the AI for each.

@@ -106,6 +106,12 @@ public struct GGUFFile {
             return String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
         }
 
+        func skipString() throws {
+            let len = Int(try scalar(UInt64.self))
+            guard len >= 0, len < 1 << 28 else { throw QAIError("Corrupt GGUF string length.") }
+            try skip(len)
+        }
+
         func skip(_ n: Int) throws {
             var left = n
             while left > 0 {
@@ -152,6 +158,7 @@ public struct GGUFFile {
                 try r.skip((count - keep) * sz)
             } else {
                 for i in 0..<count {
+                    if inner == 8, i >= 8 { try r.skipString(); continue }   // vocabularies hold 100,000s of strings; only the sample is kept
                     let v = try readValue(r, type: inner, depth: depth + 1)
                     if i < 8 { sample.append(v) }
                 }

@@ -852,8 +852,11 @@ final class ChatStore {
         c.title = String((messages.first { $0.role == "user" }?.content ?? "Chat").prefix(60))
         c.modelName = model?.name ?? ""
         c.messages = messages
-        if let d = try? JSONEncoder().encode(c) { try? d.write(to: dir.appendingPathComponent("\(c.id).json")) }
-        loadHistory()
+        // Update this one chat in memory; re-reading every saved chat from disk after each reply stalled the window.
+        guard let d = try? JSONEncoder().encode(c), (try? d.write(to: dir.appendingPathComponent("\(c.id).json"), options: .atomic)) != nil,
+              let saved = try? JSONDecoder().decode(Conversation.self, from: d) else { loadHistory(); return }
+        history.removeAll { $0.id == saved.id }
+        history.insert(saved, at: 0)
     }
 
     func open(_ c: Conversation) { stop(); persist(); conversationID = c.id; messages = c.messages; previewHTML = nil }
@@ -942,6 +945,16 @@ final class ChatStore {
         let rounds = autoContinue ? (maxContinues <= 0 ? Int.max : maxContinues) : 0
         genTask = Task {
             @MainActor func at() -> Int? { messages.firstIndex { $0.id == id } }
+            // Tokens are shown about 25 times a second, not one by one: every change re-parses and redraws the whole reply.
+            var newContent = "", newReasoning = "", shown = ContinuousClock.now - .seconds(1)
+            @MainActor func show() {
+                shown = .now
+                guard !(newContent.isEmpty && newReasoning.isEmpty), let i = at() else { return }
+                var m = messages[i]
+                m.content += newContent; m.reasoning += newReasoning
+                messages[i] = m
+                newContent = ""; newReasoning = ""
+            }
             var think = t
             var history = base
             var resuming = resume
@@ -960,12 +973,14 @@ final class ChatStore {
                     for try await d in ChatClient.stream(server: server, messages: history, params: params(thinking: think)) {
                         guard let i = at() else { break }
                         switch d {
-                        case .content(let c): messages[i].content += c
-                        case .reasoning(let r): messages[i].reasoning += r
+                        case .content(let c): newContent += c
+                        case .reasoning(let r): newReasoning += r
                         case .stats(let n, let tps): messages[i].tokens = (messages[i].tokens ?? 0) + n; messages[i].tps = tps
                         case .finish(let f): finish = f
                         }
+                        if ContinuousClock.now - shown >= .milliseconds(40) { show() }
                     }
+                    show()
                     guard let i = at(), !Task.isCancelled else { break }
                     if resuming { history.removeLast() }   // drop the synthetic "continue" turn
                     messages[i].finish = finish
@@ -986,6 +1001,7 @@ final class ChatStore {
             } catch {
                 if let i = at() { messages[i].error = Task.isCancelled ? nil : error.localizedDescription }
             }
+            show()   // whatever arrived before a stop or an error is kept
             if let i = at() {
                 messages[i].streaming = false
                 if let html = Self.html(in: messages[i].content) { previewHTML = html }

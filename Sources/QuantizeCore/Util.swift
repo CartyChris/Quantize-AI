@@ -92,14 +92,17 @@ private final class LineAccumulator: @unchecked Sendable {
     func append(_ d: Data) {
         lock.lock()
         full.append(d)
-        pending.append(d)
+        // Scan only the new bytes: rescanning what is already pending made one long line cost the square of its length.
         var lines: [String] = []
-        while let idx = pending.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
-            let lineData = pending.subdata(in: pending.startIndex..<idx)
-            pending.removeSubrange(pending.startIndex...idx)
-            if !lineData.isEmpty, let s = String(data: lineData, encoding: .utf8) ?? String(data: lineData, encoding: .isoLatin1) {
-                lines.append(s)
+        d.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            var start = 0
+            for i in 0..<raw.count where raw[i] == 0x0A || raw[i] == 0x0D {
+                pending.append(contentsOf: raw[start..<i])
+                start = i + 1
+                if !pending.isEmpty, let s = String(data: pending, encoding: .utf8) ?? String(data: pending, encoding: .isoLatin1) { lines.append(s) }
+                pending.removeAll(keepingCapacity: true)
             }
+            pending.append(contentsOf: raw[start...])
         }
         lock.unlock()
         if let onLine { for l in lines { onLine(l) } }
