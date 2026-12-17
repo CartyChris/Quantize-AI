@@ -176,11 +176,11 @@ def parse_range(text, limit):
 def cmd_slice(a):
     import mlx.core as mx
     from mlx_lm import load
-    model, _ = load(a.model)
-    w = weight_of(resolve(model, a.tensor)).astype(mx.float32)
+    model, _ = load(a.model, lazy=True)   # read only the tensor being shown
+    w = weight_of(resolve(model, a.tensor))
     r0, r1 = parse_range(a.rows, w.shape[0])
     c0, c1 = parse_range(a.cols, w.shape[1] if w.ndim > 1 else 1)
-    window = w[r0:r1, c0:c1] if w.ndim > 1 else w[r0:r1]
+    window = (w[r0:r1, c0:c1] if w.ndim > 1 else w[r0:r1]).astype(mx.float32)
     emit("slice", tensor=a.tensor, shape=list(w.shape), rows=[r0, r1], cols=[c0, c1],
          values=[[round(float(v), 5) for v in row] for row in window.tolist()] if w.ndim > 1 else [round(float(v), 5) for v in window.tolist()])
 

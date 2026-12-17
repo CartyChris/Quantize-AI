@@ -1,15 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.5.1
 
-In the source, not yet in a downloadable build.
+Faster, and fixes a chat bug. Nothing about your models or settings changes.
 
-- **Chat:** a streaming reply is redrawn about 25 times a second instead of once per token. Each redraw re-reads the whole reply, so long answers used to get slower as they grew.
-- **Chat history:** finishing a reply updates that one chat instead of re-reading every saved chat from disk. Chats are now saved atomically, so a crash mid-save cannot leave half a file.
-- **Tool output:** splitting output into lines no longer rescans what it has already seen. One 4 MB line went from 0.485 s to 0.006 s, and 60,000 log lines from 0.053 s to 0.007 s, with identical results on 3,000 random inputs.
+- **Chat keeps up with fast models.** A streaming reply is redrawn about 25 times a second instead of once per token. In a test at 250 tokens a second, a 1,000-token reply took 4.2 s to show instead of 22.6 s (the stream itself takes 4.0 s), with a tenth of the processor time. The gain is smaller with slower models and shorter replies.
+- **Fixed: stopping a reply and asking again.** The stopped reply could mark the new one as finished while it was still being written.
+- **Saving chats:** finishing a reply updates that one chat instead of re-reading every saved chat. A crash mid-save can no longer leave half a file.
+- **Mixture-of-experts conversion** frees the original model before loading the converted one. Peak memory on a 135M test model fell from 776 MB to 538 MB, with identical output files.
+- **Viewing a slice of weights** reads only the tensor being shown instead of loading the whole model.
+- **Tool output:** splitting output into lines no longer rescans what it has already seen. One 4 MB line went from 0.485 s to 0.006 s.
 - **GGUF files:** reading a header skips vocabulary text it was going to throw away.
 
-The chat changes compile and were reviewed, but have not been timed or watched in the running app.
+Chat was tested with a stand-in model server ([log](docs/evidence/chat-1.5.1.log)). The NVIDIA part has still not run on a real NVIDIA GPU.
 
 ## 1.5.0
 - **Ask about a model's weights** (Weight Lab → Ask About These Weights): pick any connected AI and ask what a neuron, block or tensor does. It answers by measuring: reading neurons as words against a random-direction baseline, finding what text excites them, and switching parts off next to random controls. Every claim cites a measurement, and the app checks the citations itself. GGUF models support the weight readings only; switching parts off needs an MLX or Safetensors model.

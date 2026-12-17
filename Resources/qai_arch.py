@@ -12,6 +12,7 @@ Output is a Hugging Face layout folder (Mixtral or Qwen3-MoE) that mlx-lm and th
 llama.cpp converter both load. Lines starting with "QAI " are machine readable.
 """
 import argparse
+import gc
 import json
 import math
 import shutil
@@ -424,7 +425,10 @@ def run_sparsify(src, out, experts, k, text, max_tokens=3072, repair=True, quiet
         emit("progress", fraction=0.08 + 0.8 * (li + 1) / L, note=f"Block {li + 1} of {L}" + (f" · {100 * errs[-1]:.0f}% of the MLP signal not reproduced" if errs else ""))
 
     writer.finish(src, moe_config(cfg, experts, k, cap))
+    # Every name that still points at the dense model must go, or both models sit in memory at once.
     del model, hidden
+    layers = layer = mlp = top = out_t = X = G = Y = D = Dn = Dk = wg = wu = wd = None
+    gc.collect()
     mx.clear_cache()
     emit("progress", fraction=0.92, note="Measuring the sparse model")
     m2, tok2 = load(str(out))

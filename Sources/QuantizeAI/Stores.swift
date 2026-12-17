@@ -739,6 +739,8 @@ final class ChatStore {
 
     @ObservationIgnored private(set) var server: ModelServer?
     @ObservationIgnored private var genTask: Task<Void, Never>?
+    /// Shows text that has arrived but is still waiting for the next redraw.
+    @ObservationIgnored private var showPending: (@MainActor () -> Void)?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
 
     init(app: AppModel) {
@@ -831,10 +833,14 @@ final class ChatStore {
     func clear() { stop(); persist(); messages = []; conversationID = UUID(); previewHTML = nil; attachments = [] }
 
     func stop() {
+        showPending?()   // before a chat is saved or replaced, so its last words are not lost
+        showPending = nil
         genTask?.cancel()
         genTask = nil
-        if isGenerating, let i = messages.indices.last { messages[i].streaming = false }
+        guard isGenerating else { return }
+        if let i = messages.indices.last { messages[i].streaming = false }
         isGenerating = false
+        persist()
     }
 
     // MARK: History
@@ -946,15 +952,15 @@ final class ChatStore {
         genTask = Task {
             @MainActor func at() -> Int? { messages.firstIndex { $0.id == id } }
             // Tokens are shown about 25 times a second, not one by one: every change re-parses and redraws the whole reply.
-            var newContent = "", newReasoning = "", shown = ContinuousClock.now - .seconds(1)
+            var newContent = "", newReasoning = "", waiting = false
             @MainActor func show() {
-                shown = .now
                 guard !(newContent.isEmpty && newReasoning.isEmpty), let i = at() else { return }
                 var m = messages[i]
                 m.content += newContent; m.reasoning += newReasoning
                 messages[i] = m
                 newContent = ""; newReasoning = ""
             }
+            showPending = show
             var think = t
             var history = base
             var resuming = resume
@@ -978,7 +984,10 @@ final class ChatStore {
                         case .stats(let n, let tps): messages[i].tokens = (messages[i].tokens ?? 0) + n; messages[i].tps = tps
                         case .finish(let f): finish = f
                         }
-                        if ContinuousClock.now - shown >= .milliseconds(40) { show() }
+                        if !waiting {
+                            waiting = true
+                            Task { @MainActor in try? await Task.sleep(for: .milliseconds(40)); waiting = false; show() }
+                        }
                     }
                     show()
                     guard let i = at(), !Task.isCancelled else { break }
@@ -1026,7 +1035,7 @@ final class ChatStore {
                 else {
                     messages[i].check = "failed"
                     let fixable = !["EOFError", "PermissionError", "Timed out", "ModuleNotFoundError", "Operation not permitted"].contains { o.output.contains($0) }
-                    if fixable, repairs < 2 {
+                    if fixable, repairs < 2, !Task.isCancelled {
                         repairs += 1
                         app.log("Code check: the reply's code failed (\(o.output.suffix(120))); asking the model to fix it (\(repairs)/2).", .info)
                         var fix = ChatItem(role: "user", content: "Automatic check: running your code failed:\n```\n\(String(o.output.suffix(800)))\n```\nFix it and give the complete corrected code.")
@@ -1038,6 +1047,7 @@ final class ChatStore {
                     }
                 }
             }
+            guard !Task.isCancelled else { return }   // stop() already tidied up, and another reply may be running by now
             isGenerating = false
             persist()
         }

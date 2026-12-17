@@ -1,0 +1,28 @@
+Chat checks for 1.5.1: the app's real chat code and window, against a stand-in model server that streams known text.
+Not a real model. The test program itself is not in this repository.
+
+PASS full reply identical 12380 bytes, finish stop, tps 99.5
+PASS one history entry 
+PASS slow text shows at once 98 of at least 96 bytes
+PASS slow reply identical 
+PASS stop keeps a clean prefix 3863 -> 4183 bytes
+PASS stopped chat is saved 
+PASS stop then ask again 6 messages
+PASS error keeps all that arrived error: boom
+PASS auto-continue joins exactly tokens 800
+PASS opening another chat mid-reply 
+PASS burst then pause shows everything 217 of 217 bytes
+PASS New Chat mid-reply saves all of it 
+PASS New Chat at 610 ms keeps a clean prefix 
+PASS New Chat at 620 ms keeps a clean prefix 
+PASS New Chat at 630 ms keeps a clean prefix 
+PASS New Chat at 640 ms keeps a clean prefix 
+PASS New Chat at 650 ms keeps a clean prefix 
+PASS deleted chat stays deleted 
+PASS history in memory = history on disk 12 vs 12
+
+Time to show one reply (tokens arrive every 4 ms), Apple M4 Pro, one run each:
+            1.5.0                 1.5.1
+ 300 tokens  4.9 s (cpu  4.7 s)   1.3 s (cpu 0.7 s)   stream itself 1.2 s
+ 600 tokens 11.5 s (cpu 11.2 s)   2.5 s (cpu 1.4 s)   stream itself 2.4 s
+1000 tokens 22.6 s (cpu 22.0 s)   4.2 s (cpu 2.2 s)   stream itself 4.0 s

@@ -1,8 +1,8 @@
 37c5ef89487e87f53739f882fe649779b9fd86d9e1a8a5692e907f07d5ac2f78  ./.gitignore
-ca9eb69473ed5ae3adb85c304a087fec9c819355973d69eede8d4b5aca937a81  ./AUDIT.md
-c219d18900b485cd7b681a98367798c6fba8bab2b0ba7e13a6cf26ad1ab44067  ./CHANGELOG.md
+cd790438039238eb698afe0487108651c28116b3afd33191281d008e87fe4d1a  ./AUDIT.md
+9e223c308cd4e69c90268c09b097133e83a262f643240c8b16fb40b1526f5ab4  ./CHANGELOG.md
 879af850c2efd134ef81ceb2690eb0ff0c557b088896a3e1dc0ec72541c12daa  ./Package.swift
-d8580a9167372a11bd0006b5e36bd0483a7e53a3f6d5e8df9a1ad1ab2ab42cc6  ./README.md
+da5105212dd93f508711fc328077d497a58b896302f2b883bd8c411a99d69e19  ./README.md
 558619ddf5c480fb3a5530f84cc54c2eff27a7903a782f6b71c0cb7606d95def  ./Resources/ACKNOWLEDGEMENTS.md
 bd86da327ac993eef601c209bd70a41c073a4cff267b5ad9710d63f718011786  ./Resources/Scenes.metal
 d7026bca41297e36b960d8afd6c66340763d4ac41c8490d7a55ecffade1dabb2  ./Resources/calibration.txt
@@ -136,13 +136,13 @@ da920e2c62166ec9f30e407e9fb35ec29fda671310ffbf0f8ce856b62f1c70d7  ./Resources/ll
 00672a21bef7625d560cd0a79444675bd78e2f85c6a37c7b0f3f6c1f82641dad  ./Resources/nvidia/README.md
 0b9e65a9cf08a79c5a26e73e857a32e88bd95d1dc96ea1d6bdf7404ebdfb9f19  ./Resources/nvidia/kit.sh
 900d3094969f018add708a57d88bd9fe79d1354be4e27425f1d9e860c8474ec6  ./Resources/nvidia/train.py
-1e034c33c85157da721e2f421f3267e3ffb2c1c9fb7447c791672bcdc0ad4e9e  ./Resources/qai_arch.py
+d91b46fb0a2200e2ef3f7c1f0559f9fc8151158c1faf11d8974e5ea9d4c3ce1d  ./Resources/qai_arch.py
 81c8715333312d46d6fbacf682dcb5d09d573b387fb8f8f692966104efa77444  ./Resources/qai_explain.py
 9ac0e8f294250c080f359bcc9fa4a7016b26e4b9fec32e53d4181639af253cd9  ./Resources/qai_lab.py
 cf2554017b4269170b863afbb4ec9809b87e5a879e8a79059f98bfbc0f921d96  ./Resources/qai_mlx.py
 ccea2a160de0f0a03796fdbc77445bb2e62eb588fbad10ec3df3cb2d45b07803  ./Resources/qai_prefs.py
 8569a33b57b4eb32c80f850b089dc59c34f7764ea554f2ca5768e2dca08f6c22  ./Resources/qai_train.py
-3e3afeff133eaf0b505abf2039baa8ef6c571b2c4fab47123aa6e4fb6f11902e  ./Resources/qai_wsp.py
+39e4e24593743bb4c8e9277ddb87cbb7dba09655dbd13bcae71ba749a17e66f1  ./Resources/qai_wsp.py
 3f18b59db309ada0a6f85d1da12a0b900ee60640aedc2bb9f90350955facab1f  ./Sources/QuantizeAI/App.swift
 52b0b2ab7ca4177c95d954b18129a66859bb6c622eccccd9c244846f5922c1a5  ./Sources/QuantizeAI/HarnessViews.swift
 c4d3a16eb02b22bf9f0cad0c3c53ba63e3096c9befdba69484e96f049e10c745  ./Sources/QuantizeAI/LabView.swift
@@ -151,7 +151,7 @@ c4d3a16eb02b22bf9f0cad0c3c53ba63e3096c9befdba69484e96f049e10c745  ./Sources/Quan
 a588caf5d30c8b5cb750b0dffecbd71fa4001f3c362a5762be4e9f7230283bb1  ./Sources/QuantizeAI/QuantizeView.swift
 bfb1e40aa1223efcba79ba1760bba840e24dc70465173a0b535cb1af20e1e5f8  ./Sources/QuantizeAI/SceneView.swift
 98bbe42fba6d88759fb3f6f535b5eac6697edd423baf2aad5bbdfa85751b39ec  ./Sources/QuantizeAI/SettingsView.swift
-a794d824cf097f834a45b9dccebeb8205547773b771c01f0c23c140030226c63  ./Sources/QuantizeAI/Stores.swift
+ebce2c45a848c6d1346b73e5b0a97f506d699e9a5a388a64d5092d5baec9404f  ./Sources/QuantizeAI/Stores.swift
 6ed748becb93da41f0f69bd378f7a5756a64a02e6b1b60ccd0113754b6200b9a  ./Sources/QuantizeAI/Studio.swift
 fa878407820686a39d4debad9f121a7f3b7276aee34940c419c735a51ff3f3fb  ./Sources/QuantizeAI/StudioStores.swift
 7941d1a16331ef882f080ea50c1eadaf23b4f830f17150cb57802889f1d76571  ./Sources/QuantizeAI/Theme.swift
@@ -176,6 +176,7 @@ be5db68750d97167e19ce04ac842472228a0b3bb84f52984480fc45410fee90b  ./Sources/Quan
 3a1b3202b1f8235b4e7d0d7b403599f44503e15d24d3bbc2530df530d3cb53d3  ./Sources/QuantizeCore/WeightProgram.swift
 20d0013ada7da963acb76b67722886f2459abdc88c1f29478bba02d33fb5e67f  ./Sources/qai/main.swift
 aa65551112c5e2ef818078c3d41b1f5d8181ad9350c6c5aa82fe4dda2c05711b  ./docs/evidence/ask-weights-claude.log
+bd0281a4001b0cb48d49d222a98b9780255ea332d9235910971dbf060c8dcb1d  ./docs/evidence/chat-1.5.1.log
 b021510dc28ad4e464b5a818e7f23d0e134c0bfca525730742ce671d7ddf624e  ./docs/evidence/code-gym-run1-lr1e-4.log
 5bc237acbd55f273bc903ba4b526a8cb414db4419c49cb010cd2be8c34522fc0  ./docs/evidence/code-gym-run2.log
 254e122aff75ce2df19876b2d421615f11d345716f057bb7a39ebffef169ddea  ./docs/evidence/code-gym-run3-mbpp.log
@@ -187,7 +188,7 @@ f53831096fda84d7dac6f72be85a7b4533cbe549119123d43d7d32f3b6e8054b  ./docs/evidenc
 bbb2a94f692402350d162413ec2e1a15aca6e2859b71fdf1e128a8c4f2fe6f01  ./docs/evidence/weight-program-run2-strength-sweep.log
 7eb376d3dedaf0cfdf84355d35b2417457b1383cae000fa9a9edc0427a017241  ./docs/evidence/weight-program-run3-codex.log
 ec2a7601c6c92b704338f650c7948552298a3712d97df535115659c37c16245c  ./docs/evidence/weight-program-run4-claude.log
-564f36dc9a2220b793fc66f1d8ddd9fdda77e3d36678acd26fdda2c48b24230b  ./scripts/build_app.sh
+2ecef8dafa1a644d077d05ea0c928508b21f3bcc5c9c8b0bad74829c5b9762b6  ./scripts/build_app.sh
 ddb4a42e102ec459751fdcf072e65376e86d6988f199826483479da311bf347f  ./scripts/build_engines.sh
 7e939c1c7f189b45285475152b8d2c397a68182ba275fd146de5a8cf47967ae9  ./scripts/make_icon.swift
 b201b1ac4bb9c694b8618b46a65353db14d31aa309d08c02141372374f6e79c7  ./scripts/shot.swift
