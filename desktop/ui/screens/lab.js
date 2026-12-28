@@ -348,7 +348,7 @@ function searchPane(state, api, ui, lab) {
     withAI && k.note(lab.searchPrivacy, 'tiny'),
     lab.searching && h('div.row', k.spinning(), h('span.note.tiny', lab.searchNote)),
     lab.searchError && k.warning(lab.searchError, 12),
-    a ? [card(null, h('div.stack', markdown(a.answer, api), (a.warnings || []).map((w) => k.warning(w, 11)), k.note(`Answered by ${a.by} · searched: ${a.searches.join(', ')}`, 'tiny'))),
+    a ? [card(null, h('div.stack', markdown(a.answer, api), (a.warnings || []).map((w) => k.warning(w, 11)), k.note(`Answered by ${a.by}` + (a.searches.length ? ` · searched: ${a.searches.join(', ')}` : ''), 'tiny'))),
       a.cited.length ? sectionTitle('Cited results') : null, a.cited.map((x) => row(x, true))]
       : r ? [r.notes.map((n) => h('b', { style: { 'font-size': '12.5px' } }, n)),
         r.sections.map((s) => [h('div.row', sectionTitle(s.title), s.weak && chip('Weak', 'exclamationmark', 'orange')), s.note && k.note(s.note, 'tiny'), s.hits.map((x) => row(x)),
