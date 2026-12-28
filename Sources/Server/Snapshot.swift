@@ -216,9 +216,22 @@ extension Server {
             "error": t.error, "notes": t.notes, "gymPlan": t.gymPlan, "gymTaskCount": CodeGym.tasks(app.brain, "code-gym").count,
         ])
         d["student"] = source(t.student)
+        d["gymBank"] = gymBank(t)
         d["before"] = summary(t.before)
         d["after"] = summary(t.after)
         d["runs"] = t.runs.map { r in object(r, ["gain": r.gain, "baseline": summary(r.baseline), "after": summary(r.after)]) }
+        return d
+    }
+
+    /// What TrainView's Practice card counts, plus the teacher's held-out exam questions (without tests or references).
+    private func gymBank(_ t: TrainStore) -> [String: Any] {
+        let brain = app.brain, id = "code-gym"
+        let bank = CodeGym.tasks(brain, id), exam = CodeGym.teacherExam(brain, id)
+        let traces = t.traces.isEmpty || t.selectedDataset != id ? brain.traces(id) : t.traces
+        let verified = traces.filter { $0.source.hasSuffix(":verified") }
+        var d = dict(["exercises": bank.count, "solvedAlone": bank.filter { $0.selfSolved == true }.count, "verified": verified.count,
+                      "own": verified.filter { $0.source.hasPrefix("self") }.count, "exam": CodeExam.builtIn().count + exam.count])
+        d["teacherExam"] = exam.map { dict(["id": $0.id, "tier": $0.tier, "skill": $0.skill, "entry": $0.entry, "prompt": $0.prompt]) }
         return d
     }
 
