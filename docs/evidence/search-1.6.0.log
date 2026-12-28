@@ -1,0 +1,26 @@
+Weight search, 1.6.0, on SmolLM2-135M-Instruct.
+
+Independent checks (values and zeros against a direct read, token lookup, gibberish, activations):
+PASS value:0.25 count matches a torch search (795 and 795); all 50 listed coordinates hold a matching value
+PASS zeros count matches a hand decode of the Q8_0 blocks (1810 of 110592)
+PASS planted value, zeros and NaN found
+PASS token search finds the known id (7042)
+PASS three gibberish queries give no strong result
+PASS activation search: two unrelated texts shared 0 of 10 neurons
+
+Zeroing the top concept neuron: drop in a related word's logit, compared with 30 random neurons
+  food   +0.31  (larger than 30 of 30)
+  guitar +0.51  (30 of 30)
+  music  +0.09  (27 of 30)
+  Paris  did not work: " city" rose by 1.44 and " Paris" by 0.56 (0 of 30)
+
+Ask my AI: Codex ran three searches and cited real results. A local minicpm5 model (Ollama) gave cited
+answers 4 of 4 times after the one-retry change. Claude Code was not tested (expired sign-in).
+
+Self-test (qai selftest), search lines:
+PASS search: the AI's search runs and its citation is shown
+PASS search: an invented citation is removed and flagged
+PASS search: raw values are never sent to the AI
+PASS search: the AI gets four rounds, then must answer
+PASS search: a badly formatted reply gets one reminder
+PASS search: and only one
