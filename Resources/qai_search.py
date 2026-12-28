@@ -61,7 +61,7 @@ class Folder:
     def __init__(self, path):
         self.path = Path(path)
         cfg = self.path / "config.json"
-        self.config = json.loads(cfg.read_text()) if cfg.exists() else {}
+        self.config = json.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
         self.quant = self.config.get("quantization") or {}
         if (self.config.get("quantization_config") or {}).get("quant_method") not in (None, "") and not self.quant:
             fail("This model is quantized in a format search cannot read (only MLX quantization and GGUF are supported).")
@@ -205,7 +205,7 @@ def statistics(m, names):
     sig = [[f.name, f.stat().st_mtime_ns, f.stat().st_size] for f in m.files()]
     p = cache_path(m.path)
     try:
-        c = json.loads(p.read_text())
+        c = json.loads(p.read_text(encoding="utf-8"))
         have = c["stats"] if c["sig"] == sig else {}
     except (OSError, ValueError, KeyError):
         have = {}
