@@ -994,18 +994,29 @@ final class ChatStore {
                     }
                     var finish = ""
                     let before = at().map { messages[$0].content.count } ?? 0
-                    for try await d in ChatClient.stream(server: server, messages: history, params: params(thinking: think)) {
-                        guard let i = at() else { break }
-                        switch d {
-                        case .content(let c): newContent += c
-                        case .reasoning(let r): newReasoning += r
-                        case .stats(let n, let tps): messages[i].tokens = (messages[i].tokens ?? 0) + n; messages[i].tps = tps
-                        case .finish(let f): finish = f
+                    do {
+                        for try await d in ChatClient.stream(server: server, messages: history, params: params(thinking: think)) {
+                            guard let i = at() else { break }
+                            switch d {
+                            case .content(let c): newContent += c
+                            case .reasoning(let r): newReasoning += r
+                            case .stats(let n, let tps): messages[i].tokens = (messages[i].tokens ?? 0) + n; messages[i].tps = tps
+                            case .finish(let f): finish = f
+                            }
+                            if !waiting {
+                                waiting = true
+                                Task { @MainActor in try? await Task.sleep(for: .milliseconds(40)); waiting = false; show() }
+                            }
                         }
-                        if !waiting {
-                            waiting = true
-                            Task { @MainActor in try? await Task.sleep(for: .milliseconds(40)); waiting = false; show() }
-                        }
+                    } catch where contextShift && "\(error.localizedDescription)".contains("exceed_context_size") {
+                        // The conversation outgrew the window: forget the oldest turn and ask again.
+                        let first = history.first?.role == "system" ? 1 : 0
+                        if resuming { history.removeLast() }   // the "continue" turn is added again above
+                        guard history.count - first > 1 else { throw error }
+                        history.remove(at: first)
+                        while history.count - first > 1, history[first].role == "assistant" { history.remove(at: first) }
+                        app.log("The chat no longer fits the context window; leaving out the oldest turn.", .info)
+                        continue
                     }
                     show()
                     guard let i = at(), !Task.isCancelled else { break }

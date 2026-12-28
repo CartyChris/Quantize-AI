@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { chip, button, formatIcon, markdown, bytes, ORIGINS, spinner, tool, menu, disclosure, select, toggle, slider, stepper, field, group, note } from '../components.js';
 
 export const title = 'Chat';
+export const heading = (s) => s.chat?.model?.name || 'Chat';
 const statusOf = (c) => (typeof c.status === 'string' ? c.status : c.status ? Object.keys(c.status)[0] : 'idle');
 const failureOf = (c) => c.statusError || c.status?.failed?._0 || c.status?.failed || '';
 export const subtitle = (s) => {
