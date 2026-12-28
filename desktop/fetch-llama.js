@@ -1,4 +1,4 @@
-// Puts llama.cpp's official CPU binaries for this OS into desktop/llama-bin, which the packaged app ships.
+// Puts llama.cpp's official Vulkan binaries (GPU on NVIDIA, AMD and Intel; CPU when there is no Vulkan driver) for this OS into desktop/llama-bin, which the packaged app ships.
 // Pinned release and checksums: the build llama.cpp's v1.2.0 names in nightly-tag.txt.
 const fs = require('fs');
 const path = require('path');
@@ -9,8 +9,8 @@ const tag = 'b13368';
 const win = process.platform === 'win32';
 if (process.arch !== 'x64' || !(win || process.platform === 'linux')) throw new Error('Only x64 Linux and Windows are packaged.');
 const [name, sha] = win
-  ? [`llama-${tag}-bin-win-cpu-x64.zip`, '6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f']
-  : [`llama-${tag}-bin-ubuntu-x64.tar.gz`, '20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83'];
+  ? [`llama-${tag}-bin-win-vulkan-x64.zip`, '77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07']
+  : [`llama-${tag}-bin-ubuntu-vulkan-x64.tar.gz`, 'cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5'];
 const licenceSHA = '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d';
 
 async function download(url, want) {
