@@ -585,7 +585,7 @@ struct WeightSearchPane: View {
                         VStack(alignment: .leading, spacing: 8) {
                             MarkdownText(text: a.answer)
                             ForEach(a.warnings, id: \.self) { w in Label(w, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Theme.fit(.tight)) }
-                            Text("Answered by \(a.by) · searched: \(a.searches.joined(separator: ", "))").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("Answered by \(a.by)" + (a.searches.isEmpty ? "" : " · searched: " + a.searches.joined(separator: ", "))).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
                     if !a.cited.isEmpty { Text("Cited results").sectionTitle() }
