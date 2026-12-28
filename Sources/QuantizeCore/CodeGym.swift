@@ -123,7 +123,7 @@ public enum TrainPlan {
         else {
             let shorter = config.maxSeqLength > 1024 ? " Shorten the sequence length to 1024." : ""
             let lighter = config.batchSize > 1 ? " Use batch size 1." : ""
-            advice = String(format: "About %.0f GB is needed but %.0f GB is available.%@%@%@", t, budgetGB, lighter, shorter, quantized ? " A smaller model may be needed." : " Use a 4-bit copy.")
+            advice = String(format: "About %.0f GB is needed but %.0f GB is available.", t, budgetGB) + lighter + shorter + (quantized ? " A smaller model may be needed." : " Use a 4-bit copy.")
         }
         return Estimate(weightsGB: needsQ ? q4 : weights, totalGB: t, fits: fits, needsQLoRA: needsQ, advice: advice)
     }
@@ -513,7 +513,7 @@ public enum CodeGym {
             case "loss":
                 if let it = (o["iter"] as? NSNumber)?.intValue {
                     let acc = (o["reward_acc"] as? NSNumber)?.doubleValue ?? 0
-                    emit(.progress(Double(it) / Double(iters), String(format: "Preference training (%@): step %d of %d · prefers the correct answer %.0f%% of the time", method.uppercased(), it, iters, acc * 100)))
+                    emit(.progress(Double(it) / Double(iters), "Preference training (\(method.uppercased())): " + String(format: "step %d of %d · prefers the correct answer %.0f%% of the time", it, iters, acc * 100)))
                 }
             case "error": emit(.log("Preference training: \(o["message"] as? String ?? "error")"))
             default: break
@@ -540,7 +540,8 @@ public enum CodeGym {
 
     public static func run(student source: SourceModel, teachers: [AIClient], brain: Brain, dataset: DatasetInfo, config: GymConfig, outputRoot: URL,
                            budgetGB: Double, customPython: String? = nil, extraExam: [CodeTask] = [], emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> TrainRun {
-        try await Tracer.span("Code Gym: " + source.name, kind: .run, output: { String(format: "exam %.1f%% → %.1f%%", $0.baseline?.score ?? 0, $0.after?.score ?? 0) }) {
+        if let why = CodeCheck.unavailable { throw QAIError(why) }
+        return try await Tracer.span("Code Gym: " + source.name, kind: .run, output: { String(format: "exam %.1f%% → %.1f%%", $0.baseline?.score ?? 0, $0.after?.score ?? 0) }) {
             try await runUntraced(student: source, teachers: teachers, brain: brain, dataset: dataset, config: config, outputRoot: outputRoot, budgetGB: budgetGB, customPython: customPython, extraExam: extraExam, emit: emit)
         }
     }
@@ -776,7 +777,7 @@ public enum CodeGym {
                 run.fusedPath = await Trainer.fuse(model: student, adapter: a.path, dataset: "code", python: rt.python, outputRoot: outputRoot, emit: emit)
             }
             let startScore = run.baseline?.score ?? 0
-            brain.remember(String(format: "Code Gym on %@ (%d rounds, teacher %@): held-out exam %.0f%% → %.0f%%.", source.name, run.gym?.count ?? 0, run.teacher.isEmpty ? "none" : run.teacher, startScore, best.score))
+            brain.remember("Code Gym on \(source.name) (\(run.gym?.count ?? 0) rounds, teacher \(run.teacher.isEmpty ? "none" : run.teacher)): " + String(format: "held-out exam %.0f%% → %.0f%%.", startScore, best.score))
             finish("done")
             return run
         } catch is CancellationError {

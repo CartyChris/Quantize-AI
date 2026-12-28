@@ -40,10 +40,10 @@ public struct WeightOp: Codable, Hashable, Identifiable, Sendable {
     public var summary: String {
         let target = pattern.isEmpty ? "all weight matrices" : "“\(pattern)”"
         switch op {
-        case "scale": return String(format: "Scale %@ by ×%.3f", target, amount)
-        case "noise": return String(format: "Add %.1f%% Gaussian noise to %@", amount * 100, target)
-        case "prune": return String(format: "Zero the smallest %.0f%% of %@", amount * 100, target)
-        case "clip": return String(format: "Clip outliers beyond %.1fσ in %@", amount, target)
+        case "scale": return "Scale \(target) by ×" + String(format: "%.3f", amount)
+        case "noise": return String(format: "Add %.1f%% Gaussian noise to ", amount * 100) + target
+        case "prune": return String(format: "Zero the smallest %.0f%% of ", amount * 100) + target
+        case "clip": return String(format: "Clip outliers beyond %.1fσ in ", amount) + target
         case "drop_layers": return "Remove block\(layers.count == 1 ? "" : "s") \(layers.map(String.init).joined(separator: ", "))"
         case "grow_layers": return "Add \(layers.count) neutral block\(layers.count == 1 ? "" : "s") after \(layers.map(String.init).joined(separator: ", "))"
         case "dup_layers": return "Duplicate block\(layers.count == 1 ? "" : "s") \(layers.map(String.init).joined(separator: ", "))"

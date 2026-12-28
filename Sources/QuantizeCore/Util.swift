@@ -76,7 +76,7 @@ public final class ProcessHandle: @unchecked Sendable {
         guard let p, p.isRunning else { return }
         p.terminate()
         DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) {
-            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+            if p.isRunning { Platform.forceKill(p) }
         }
     }
 }
@@ -139,6 +139,22 @@ public enum ProcessRunner {
                 let p = Process()
                 p.executableURL = exe
                 p.arguments = args
+                #if os(Windows)
+                // A .cmd shim is run by cmd.exe, which would read commands out of an argument. Run its script with node instead.
+                if ["cmd", "bat"].contains(exe.pathExtension.lowercased()) {
+                    let shim = (try? String(contentsOf: exe, encoding: .utf8)) ?? ""
+                    let folder = exe.deletingLastPathComponent()
+                    if let js = shim.firstMatch(#""%(?:~dp0|dp0%)\\?([^"]*\.[cm]?js)""#), let node = ToolLocator.find("node") {
+                        p.executableURL = node
+                        p.arguments = [folder.appendingPathComponent(js).path] + args
+                    } else if let native = shim.firstMatch(#""%(?:~dp0|dp0%)\\?(node_modules[^"]*\.exe)""#) {
+                        p.executableURL = folder.appendingPathComponent(native)
+                    } else if args.contains(where: { $0.unicodeScalars.contains(where: { "&|<>^%\"\r\n".unicodeScalars.contains($0) }) }) {
+                        cont.resume(throwing: QAIError("\(exe.lastPathComponent) is a batch file, which cannot be given this text safely. Install the .exe version."))
+                        return
+                    }
+                }
+                #endif
                 p.environment = env ?? ToolLocator.environment()
                 if let cwd { p.currentDirectoryURL = cwd }
                 let outPipe = Pipe(), errPipe = Pipe(), inPipe = Pipe()
@@ -203,15 +219,44 @@ public enum ProcessRunner {
 public enum CodeCheck {
     public struct Outcome: Sendable { public let passed: Bool; public let output: String }
 
+    /// Why code cannot be run safely here, or nil when it can. Model-written code never runs outside a sandbox.
+    public static var unavailable: String? {
+        #if os(macOS)
+        return nil
+        #elseif os(Linux)
+        return bubblewrap.problem
+        #else
+        return "Running AI-written code is turned off on Windows: there is no sandbox for it here, and it is never run without one."
+        #endif
+    }
+
+    #if os(Linux)
+    /// bwrap, tried once: some systems install it but forbid unprivileged sandboxes.
+    private static let bubblewrap: (path: URL?, problem: String?) = {
+        guard let exe = ToolLocator.find("bwrap") else { return (nil, "Running AI-written code needs bubblewrap. Install it (the “bubblewrap” package) and restart. It is never run without a sandbox.") }
+        let p = Process(); p.executableURL = exe; p.arguments = ["--unshare-all", "--ro-bind", "/", "/", "true"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return (nil, "bubblewrap could not be started, so AI-written code will not be run.") }
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? (exe, nil) : (nil, "bubblewrap cannot create a sandbox on this system (unprivileged user namespaces may be disabled), so AI-written code will not be run.")
+    }()
+    #endif
+
     /// A real interpreter. /usr/bin/python3 is a launcher stub that must spawn another process, which the sandbox forbids.
     private static func interpreter(js: Bool) async -> URL? {
         if js { return ToolLocator.find("node") }
         if let m = await Engines.detectMLX() { return m.python }
         for n in ["python3.13", "python3.12", "python3.11", "python3.10", "python3"] {
-            for d in ToolLocator.searchDirs where d != "/usr/bin" && FileManager.default.isExecutableFile(atPath: "\(d)/\(n)") { return URL(fileURLWithPath: "\(d)/\(n)") }
+            for d in ToolLocator.searchDirs where (d != "/usr/bin" || !isMac) && FileManager.default.isExecutableFile(atPath: "\(d)/\(n)") { return URL(fileURLWithPath: "\(d)/\(n)") }
         }
         return nil
     }
+
+    #if os(macOS)
+    private static let isMac = true
+    #else
+    private static let isMac = false
+    #endif
 
     public static func extractCode(_ text: String, languages: Set<String>) -> String? {
         var blocks: [(String, String)] = [], lang = "", buf: [String] = [], inCode = false
@@ -233,6 +278,7 @@ public enum CodeCheck {
         guard let code = extractCode(answer, languages: js ? ["js", "javascript", "node", "ts", "typescript"] : ["python", "py", "python3"]) else {
             return Outcome(passed: false, output: "No code block in the answer.")
         }
+        guard unavailable == nil else { return nil }
         // nil = nothing can run it here, which is not the student's fault.
         guard let exe = await interpreter(js: js) else { return nil }
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().appendingPathComponent("qai-check-\(UUID().uuidString.prefix(8))", isDirectory: true)
@@ -242,6 +288,8 @@ public enum CodeCheck {
         let file = dir.appendingPathComponent(js ? "check.js" : "check.py")
         guard (try? (code + "\n\n" + test + "\n").write(to: file, atomically: true, encoding: .utf8)) != nil else { return Outcome(passed: false, output: "Could not stage the check.") }
         let real = exe.resolvingSymlinksInPath()
+        let flags = js ? [] : ["-I", "-B"]
+        #if os(macOS)
         // The interpreter itself may live under the home folder (nvm, uv); allow only its own installation.
         let home = ToolLocator.home.path
         let roots = Set([exe, real].map { $0.deletingLastPathComponent().deletingLastPathComponent().path })
@@ -251,16 +299,35 @@ public enum CodeCheck {
         (version 1)(allow default)(deny network*)(deny file-write*)(deny file-read* (subpath "\(home)"))\(allow)\
         (allow file-read* file-write* (subpath "\(scratch)"))(allow file-write* (literal "/dev/null"))(deny process-exec*)\(Set([exe.path, real.path]).map { "(allow process-exec (literal \"\($0)\"))" }.joined())
         """
+        let launcher = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+        let args = ["-p", profile, real.path] + flags + [file.path]
+        #elseif os(Linux)
+        guard let launcher = bubblewrap.path else { return nil }
+        let scratch = dir.resolvingSymlinksInPath().path, home = ToolLocator.home.path
+        // No network, everything read-only, the home folder absent; only the scratch folder can be written.
+        var args = ["--unshare-all", "--die-with-parent", "--new-session"]
+        for p in ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/etc/alternatives"] { args += ["--ro-bind-try", p, p] }
+        for f in Set([exe.path, real.path]) {
+            let root = URL(fileURLWithPath: f).deletingLastPathComponent().deletingLastPathComponent().path
+            // Only the interpreter's own installation: never the whole home folder or disk.
+            let bind = root == "/" || (home + "/").hasPrefix(root + "/") ? f : root
+            args += ["--ro-bind-try", bind, bind]
+        }
+        args += ["--proc", "/proc", "--dev", "/dev", "--bind", scratch, scratch, "--remount-ro", "/dev", "--remount-ro", "/", "--chdir", scratch, "--", real.path] + flags + [file.path]
+        #else
+        return nil
+        #endif
+        #if os(macOS) || os(Linux)
         let handle = ProcessHandle()
         let watchdog = Task { try? await Task.sleep(nanoseconds: UInt64(timeout * 1e9)); if !Task.isCancelled { handle.cancel() } }
         defer { watchdog.cancel() }
-        let args = ["-p", profile, real.path] + (js ? [] : ["-I", "-B"]) + [file.path]
         do {
-            let r = try await ProcessRunner.run(URL(fileURLWithPath: "/usr/bin/sandbox-exec"), args: args, env: ["PATH": "/usr/bin:/bin", "HOME": scratch, "TMPDIR": scratch], cwd: dir, handle: handle)
+            let r = try await ProcessRunner.run(launcher, args: args, env: ["PATH": "/usr/bin:/bin", "HOME": scratch, "TMPDIR": scratch], cwd: dir, handle: handle)
             let text = r.exitCode == 0 ? r.stdout : r.combined
             let reason = text.split(separator: "\n").last { $0.contains("Error") || $0.contains("rror:") }.map(String.init)
             return Outcome(passed: r.exitCode == 0, output: r.exitCode == 0 ? String(text.suffix(200)) : (reason ?? String(text.suffix(400))))
         } catch { return Outcome(passed: false, output: "Timed out after \(Int(timeout)) seconds.") }
+        #endif
     }
 }
 
@@ -273,6 +340,12 @@ public enum ToolLocator {
     public static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
 
     public static var searchDirs: [String] {
+        #if os(Windows)
+        let env = ProcessInfo.processInfo.environment, h = home.path
+        let local = env["LOCALAPPDATA"] ?? "\(h)\\AppData\\Local", roaming = env["APPDATA"] ?? "\(h)\\AppData\\Roaming"
+        return ["\(h)\\.local\\bin", "\(roaming)\\npm", "\(h)\\.bun\\bin", "\(h)\\.cargo\\bin", "\(h)\\.lmstudio\\bin", "\(local)\\Programs\\Ollama"]
+            + ["313", "312", "311", "310"].map { "\(local)\\Programs\\Python\\Python\($0)" }
+        #else
         let h = home.path
         var dirs = [
             "\(h)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(h)/.claude/local",
@@ -288,15 +361,27 @@ public enum ToolLocator {
         }
         dirs += ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         return dirs
+        #endif
+    }
+
+    #if os(Windows)
+    private static let pathSeparator = ";"
+    #else
+    private static let pathSeparator = ":"
+    #endif
+
+    private static func searchPath(_ env: [String: String]) -> [String] {
+        (env.first { $0.key.uppercased() == "PATH" }?.value ?? "").split(separator: Character(pathSeparator)).map(String.init)
     }
 
     /// Environment for child processes: the app's own plus a PATH that GUI apps normally lack.
     public static func environment(extra: [String: String] = [:]) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
-        let existing = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        let existing = searchPath(env)
         var seen = Set<String>(), merged: [String] = []
         for d in existing + searchDirs where !seen.contains(d) { seen.insert(d); merged.append(d) }
-        env["PATH"] = merged.joined(separator: ":")
+        for k in env.keys where k != "PATH" && k.uppercased() == "PATH" { env.removeValue(forKey: k) }
+        env["PATH"] = merged.joined(separator: pathSeparator)
         // Never leak a nested agent session into child CLIs.
         for k in env.keys where k == "CLAUDECODE" || k.hasPrefix("CLAUDE_CODE_") || k.hasPrefix("CLAUDE_AGENT_SDK") { env.removeValue(forKey: k) }
         for (k, v) in extra { env[k] = v }
@@ -309,9 +394,13 @@ public enum ToolLocator {
         lock.unlock()
         var found: URL?
         let fm = FileManager.default
-        for d in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + searchDirs {
-            let p = "\(d)/\(name)"
-            if fm.isExecutableFile(atPath: p) { found = URL(fileURLWithPath: p); break }
+        #if os(Windows)
+        let names = [name + ".exe", name + ".cmd"]
+        #else
+        let names = [name]
+        #endif
+        search: for d in searchPath(ProcessInfo.processInfo.environment) + searchDirs {
+            for n in names where fm.isExecutableFile(atPath: "\(d)/\(n)") { found = URL(fileURLWithPath: "\(d)/\(n)"); break search }
         }
         lock.lock(); cache[name] = found; lock.unlock()
         return found
@@ -402,9 +491,13 @@ public extension String {
 public enum Disk {
     public static func freeBytes(at url: URL) -> Int64 {
         var probe = url
-        while !FileManager.default.fileExists(atPath: probe.path), probe.path != "/" { probe.deleteLastPathComponent() }
+        while !FileManager.default.fileExists(atPath: probe.path), probe.path != "/", probe.pathComponents.count > 1 { probe.deleteLastPathComponent() }
+        #if os(macOS)
         let v = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return v?.volumeAvailableCapacityForImportantUsage ?? 0
+        #else
+        return ((try? FileManager.default.attributesOfFileSystem(forPath: probe.path))?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        #endif
     }
 
     public static func size(of url: URL) -> Int64 {

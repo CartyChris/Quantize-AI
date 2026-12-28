@@ -1,5 +1,12 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Darwin)
 import Darwin
+#elseif os(Linux)
+import Glibc
+#endif
 
 // MARK: - Local model server (llama-server for GGUF, mlx_lm.server for MLX)
 
@@ -50,7 +57,15 @@ public final class ModelServer: @unchecked Sendable {
     public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return ollama != nil || (process?.isRunning ?? false) }
 
     private static func freePort() -> Int {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #if os(Windows)
+        return 18080 + Int.random(in: 0..<2000)
+        #else
+        #if os(Linux)
+        let SOCK_STREAM_VALUE = Int32(SOCK_STREAM.rawValue)
+        #else
+        let SOCK_STREAM_VALUE = SOCK_STREAM
+        #endif
+        let fd = socket(AF_INET, SOCK_STREAM_VALUE, 0)
         guard fd >= 0 else { return 18080 + Int.random(in: 0..<2000) }
         defer { close(fd) }
         var addr = sockaddr_in()
@@ -62,6 +77,7 @@ public final class ModelServer: @unchecked Sendable {
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) == 0 && getsockname(fd, $0, &len) == 0 }
         }
         return bound ? Int(UInt16(bigEndian: addr.sin_port)) : 18080 + Int.random(in: 0..<2000)
+        #endif
     }
 
     public func start(onLog: (@Sendable (String) -> Void)? = nil) async throws {
@@ -153,7 +169,7 @@ public final class ModelServer: @unchecked Sendable {
         (p.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         if p.isRunning {
             p.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { Platform.forceKill(p) } }
         }
     }
 
@@ -254,14 +270,20 @@ public enum ServerRegistry {
         if pids.isEmpty { try? FileManager.default.removeItem(at: file) }
         else { try? pids.map(String.init).joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8) }
     }
-    public static func killAll() { lock.withLock { pids.forEach { kill($0, SIGTERM) }; pids = []; write() } }
+    public static func killAll() { lock.withLock { pids.forEach { Platform.terminate(pid: $0) }; pids = []; write() } }
 
     /// Stops servers left behind by earlier copies of the app that are no longer running.
     public static func reapOrphans() {
+        #if !os(Windows)
         let dir = Engines.appSupport
         for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("servers-") {
             guard let owner = f.lastPathComponent.firstMatch(#"servers-(\d+)\.pids"#).flatMap(Int32.init), kill(owner, 0) != 0 else { continue }
             for pid in ((try? String(contentsOf: f, encoding: .utf8)) ?? "").split(separator: "\n").compactMap({ Int32($0) }) {
+                #if os(Linux)
+                let path = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(pid)/exe")) ?? ""
+                let stat = (try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8)) ?? ""
+                guard let ppid = stat.components(separatedBy: ") ").last?.split(separator: " ").dropFirst().first, ppid == "1" else { continue }
+                #else
                 var buf = [CChar](repeating: 0, count: 4096)
                 // PIDs are reused: only touch a process that really is one of our servers, now without a parent.
                 guard proc_pidpath(pid, &buf, 4096) > 0 else { continue }
@@ -269,10 +291,12 @@ public enum ServerRegistry {
                 var info = proc_bsdinfo()
                 let size = Int32(MemoryLayout<proc_bsdinfo>.size)
                 guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_ppid == 1 else { continue }
-                if path.hasSuffix("/llama-server") || path.contains("python") { kill(pid, SIGTERM) }
+                #endif
+                if path.hasSuffix("/llama-server") || path.contains("python") { Platform.terminate(pid: pid) }
             }
             try? FileManager.default.removeItem(at: f)
         }
+        #endif
     }
 }
 

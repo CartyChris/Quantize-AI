@@ -186,7 +186,7 @@ public final class Brain: @unchecked Sendable {
         if let d = try? encoder.encode(info) { try? d.write(to: datasetDir(info.id).appendingPathComponent("dataset.json")) }
     }
 
-    public func deleteDataset(_ id: String) { try? fm.trashItem(at: datasetDir(id), resultingItemURL: nil) }
+    public func deleteDataset(_ id: String) { Platform.trash(datasetDir(id)) }
 
     public func traces(_ dataset: String) -> [Trace] {
         guard let text = try? String(contentsOf: datasetDir(dataset).appendingPathComponent("traces.jsonl"), encoding: .utf8) else { return [] }
@@ -637,7 +637,7 @@ public enum Trainer {
             }
             if run.after == nil, evalTasks.isEmpty == false, config.evaluate { /* not graded: no lesson to record */ }
             else if let g = run.gain {
-                brain.remember(String(format: "Fine-tuned %@ on “%@” (%d traces, %d iters): teacher score %.0f → %.0f.", model.name, dataset.name, nTrain, iters, run.baseline?.score ?? 0, run.after?.score ?? 0) + (g < 0 ? " It got worse — try fewer iterations or a lower learning rate." : ""))
+                brain.remember("Fine-tuned \(model.name) on “\(dataset.name)” " + String(format: "(%d traces, %d iters): teacher score %.0f → %.0f.", nTrain, iters, run.baseline?.score ?? 0, run.after?.score ?? 0) + (g < 0 ? " It got worse — try fewer iterations or a lower learning rate." : ""))
             }
             finish("done")
             return run
@@ -662,7 +662,7 @@ public enum Trainer {
             let bySkill = Dictionary(grouping: best.items, by: \.skill).mapValues { i in i.compactMap(\.score).reduce(0, +) / Double(max(1, i.compactMap(\.score).count)) }
             let weak = bySkill.sorted { $0.value < $1.value }.prefix(3)
             let notes = best.items.sorted { ($0.score ?? 0) < ($1.score ?? 0) }.prefix(4).compactMap(\.notes)
-            let focus = weak.map { String(format: "- %@ (scoring %.0f/10)", $0.key, $0.value) }.joined(separator: "\n") + "\nObserved mistakes: " + notes.joined(separator: "; ")
+            let focus = weak.map { "- \($0.key) (scoring \(String(format: "%.0f", $0.value))/10)" }.joined(separator: "\n") + "\nObserved mistakes: " + notes.joined(separator: "; ")
             emit(.ai("Round \(round): focusing on \(weak.map(\.key).joined(separator: ", "))."))
             emit(.stage("Round \(round) of \(rounds) · writing \(tracesPerRound) targeted lessons"))
             let current = brain.datasets().first { $0.id == dataset.id } ?? dataset
@@ -686,7 +686,7 @@ public enum Trainer {
             summary.fusedPath = await fuse(model: model, adapter: a, dataset: dataset.id, python: rt.python, outputRoot: outputRoot, emit: emit)
         }
         brain.save(summary)
-        brain.remember(String(format: "Campaign on %@ with “%@”: %.0f → %.0f over %d rounds.", model.name, dataset.name, start.score, best.score, rounds))
+        brain.remember("Campaign on \(model.name) with “\(dataset.name)”: " + String(format: "%.0f → %.0f over %d rounds.", start.score, best.score, rounds))
         return summary
     }
 
@@ -737,7 +737,7 @@ public enum Trainer {
                 run.after = best; run.tunedPrompt = bestPrompt.isEmpty ? nil : bestPrompt
                 brain.save(run)
             }
-            if !bestPrompt.isEmpty { brain.remember(String(format: "Coached %@ on “%@”: system prompt raised the teacher score %.0f → %.0f.", model.name, dataset.name, run.baseline?.score ?? 0, best.score)) }
+            if !bestPrompt.isEmpty { brain.remember("Coached \(model.name) on “\(dataset.name)”: " + String(format: "system prompt raised the teacher score %.0f → %.0f.", run.baseline?.score ?? 0, best.score)) }
             finish("done")
             return run
         } catch is CancellationError {

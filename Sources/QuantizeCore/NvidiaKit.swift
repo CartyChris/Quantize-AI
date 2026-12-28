@@ -95,7 +95,14 @@ public struct NvidiaHost: Sendable {
 
     static let options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=20"]
     /// QAI_SSH_DIR lets tests stand in for ssh and scp.
-    static func tool(_ name: String) -> URL { URL(fileURLWithPath: ProcessInfo.processInfo.environment["QAI_SSH_DIR"] ?? "/usr/bin").appendingPathComponent(name) }
+    static func tool(_ name: String) -> URL {
+        #if os(Windows)
+        let dir = (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows") + "\\System32\\OpenSSH"
+        #else
+        let dir = "/usr/bin"
+        #endif
+        return URL(fileURLWithPath: ProcessInfo.processInfo.environment["QAI_SSH_DIR"] ?? dir).appendingPathComponent(Platform.exe(name))
+    }
 
     private func explain(_ r: ProcessResult) -> QAIError {
         let text = r.combined.trimmingCharacters(in: .whitespacesAndNewlines)
