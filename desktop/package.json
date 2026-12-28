@@ -24,11 +24,12 @@
     "files": ["main.js", "preload.js", "ui/**"],
     "extraResources": [
       { "from": "engine", "to": "engine" },
+      { "from": "llama-bin", "to": "llama-bin" },
       { "from": "../Resources", "to": "Resources", "filter": ["**/*", "!**/__pycache__/**", "!Scenes.metal", "!Scenes.metallib", "!scenes/**", "!bin/**"] }
     ],
     "linux": { "target": ["AppImage", "deb"], "category": "Development", "maintainer": "Quantize AI <noreply@users.noreply.github.com>" },
     "deb": {
-      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libcurl4", "bubblewrap"]
+      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libcurl4", "bubblewrap", "libgomp1", "libssl3t64 | libssl3"]
     },
     "win": { "target": ["nsis"] },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }

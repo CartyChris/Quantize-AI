@@ -12,3 +12,4 @@ node_modules/
 desktop/dist/
 .build-server/
 desktop/engine/
+desktop/llama-bin/

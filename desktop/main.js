@@ -2,15 +2,18 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 const readline = require('readline');
 
 const root = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 const exe = process.platform === 'win32' ? 'qai-server.exe' : 'qai-server';
 const serverPath = process.env.QAI_SERVER_BIN || (app.isPackaged ? path.join(root, 'engine', exe) : path.join(root, '.build-server', 'debug', exe));
+// The llama.cpp that ships with the app (fetch-llama.js); QAI_LLAMA_BIN set by the user wins.
+const llama = path.join(app.isPackaged ? root : __dirname, 'llama-bin');
 let child, win;
 
 function start() {
-  child = spawn(serverPath, [], { env: { ...process.env, QAI_RESOURCES: path.join(root, 'Resources') }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  child = spawn(serverPath, [], { env: { ...(fs.existsSync(llama) && { QAI_LLAMA_BIN: llama }), ...process.env, QAI_RESOURCES: path.join(root, 'Resources') }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     let msg; try { msg = JSON.parse(line); } catch { return; }
     if (msg.event === 'openURL') { if (/^https?:\/\//.test(msg.data.url)) shell.openExternal(msg.data.url); return; }
