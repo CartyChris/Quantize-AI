@@ -8,3 +8,6 @@ Resources/Scenes.metallib
 Resources/scenes/
 Resources/AppIcon.icns
 .swiftpm/
+node_modules/
+desktop/dist/
+.build-server/

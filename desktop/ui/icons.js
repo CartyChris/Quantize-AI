@@ -1,0 +1,40 @@
+// Our own line icons. Apple's SF Symbols may only be used on Apple platforms, so these stand in for them under the same names.
+import { h } from './lib.js';
+const P = {
+  'square.stack.3d.down.forward.fill': '<path d="M4 7l5-3v13l-5 3zM10.5 6l4.5-2.6v13L10.5 19zM16.5 6.2L20 4.4v12.4l-3.5 1.9z" class="fill"/>',
+  'books.vertical.fill': '<path d="M4 4h3.4v16H4zM8.6 4H12v16H8.6zM13.6 5l3.2-1 4.4 15-3.2 1z" class="fill"/>',
+  'sparkle.magnifyingglass': '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/><path d="M10.500 7.600l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z" class="fill"/>',
+  'cube.transparent': '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>',
+  'graduationcap.fill': '<path d="M12 4L1.500 9 12 14l10.500-5zM6 12.500v4.200c3.600 2.600 8.400 2.600 12 0v-4.200l-6 2.900z" class="fill"/><path d="M21 10v6"/>',
+  'server.rack': '<rect x="3" y="4" width="18" height="7" rx="1.500"/><rect x="3" y="13" width="18" height="7" rx="1.500"/><path d="M7 7.500h.1M7 16.500h.1M11 7.500h6M11 16.500h6"/>',
+  'brain.head.profile': '<path d="M8 20v-3.500C5.500 15 4 12.800 4 10.200 4 6.200 7.500 3 12 3s7.500 3.100 7.500 6.800l1.700 3.400-1.700.6v2.400c0 1.200-.9 2-2.100 2H15V20"/><path d="M9 9.500c0-2 2.800-2.400 3.200-.6 1.800-1 3.600 1 2.300 2.400 1 1.600-1.200 3-2.500 1.700-1.600 1.200-3.800-.4-2.800-2z"/>',
+  'bubble.left.and.bubble.right.fill': '<path d="M3 4h12v9H8l-3 3v-3H3zM17 9h4v9h-2v3l-3-3h-6v-3h7z" class="fill"/>',
+  'rectangle.split.2x1.fill': '<path d="M3 5h8.200v14H3zM12.800 5H21v14h-8.200z" class="fill"/>',
+  'waveform.path.ecg': '<path d="M2 12h5l2-6 4 13 3-10 1.500 3H22"/>',
+  'sidebar.left': '<rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M9 4.500v15"/>',
+  'sparkles': '<path d="M10 4l1.800 5.200L17 11l-5.200 1.800L10 18l-1.800-5.200L3 11l5.200-1.800zM18 3l.8 2.200L21 6l-2.200.8L18 9l-.8-2.200L15 6l2.200-.8zM18 15l.8 2.200 2.2.8-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z" class="fill"/>',
+  'memorychip': '<rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 4v3M12 4v3M16 4v3M8 17v3M12 17v3M16 17v3M8 11h8v2H8z"/>',
+  'chevron.left.forwardslash.chevron.right': '<path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 5l-4 14"/>',
+  'folder': '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 10h18"/>',
+  'checkmark': '<path d="M5 13l4 4L19 7"/>', 'xmark': '<path d="M6 6l12 12M18 6L6 18"/>', 'exclamationmark': '<path d="M12 5v9M12 18.500v.5"/>',
+  'questionmark': '<path d="M8.500 9a3.500 3.500 0 117 0c0 2.500-3.500 2.700-3.500 5.500M12 18.500v.5"/>',
+  'checkmark.circle.fill': '<circle cx="12" cy="12" r="9" class="fill"/><path d="M8 12.500l2.700 2.700L16 9.500" class="cut"/>',
+  'exclamationmark.triangle.fill': '<path d="M12 3l10 17H2z" class="fill"/><path d="M12 9v5M12 16.800v.4" class="cut"/>',
+  'shippingbox.fill': '<path d="M12 3l8 4.200-8 4.200-8-4.200zM4 9l7.300 3.800V21L4 17zM20 9l-7.300 3.800V21L20 17z" class="fill"/>',
+  'cube.transparent.fill': '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>',
+  'square.stack.3d.up.fill': '<path d="M12 3l9 4.500-9 4.500-9-4.500z" class="fill"/><path d="M3 12l9 4.500 9-4.500M3 16.500L12 21l9-4.500"/>',
+  'doc.on.doc': '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
+  'plus': '<path d="M12 5v14M5 12h14"/>', 'minus': '<path d="M5 12h14"/>', 'trash': '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  'arrow.up': '<path d="M12 19V5M6 11l6-6 6 6"/>', 'arrow.down': '<path d="M12 5v14M6 13l6 6 6-6"/>', 'arrow.down.circle': '<circle cx="12" cy="12" r="9"/><path d="M12 7v9M8 13l4 4 4-4"/>',
+  'arrow.up.circle.fill': '<circle cx="12" cy="12" r="10" class="fill"/><path d="M12 17V8M8 11.500l4-4 4 4" class="cut"/>',
+  'arrow.clockwise': '<path d="M20 12a8 8 0 11-2.300-5.600M20 4v5h-5"/>', 'stop.fill': '<rect x="6" y="6" width="12" height="12" rx="2" class="fill"/>',
+  'play.fill': '<path d="M7 5l12 7-12 7z" class="fill"/>', 'pause.fill': '<path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z" class="fill"/>',
+  'magnifyingglass': '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20 20"/>', 'gearshape': '<circle cx="12" cy="12" r="3.200"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/>',
+  'clock.arrow.circlepath': '<path d="M4 12a8 8 0 102.300-5.600M4 4v5h5M12 8v4.500l3 1.800"/>', 'shippingbox': '<path d="M12 3l8 4.200v9.600L12 21l-8-4.200V7.200zM4 7.200l8 4.200 8-4.200M12 11.400V21"/>',
+  'chevron.down': '<path d="M6 9l6 6 6-6"/>', 'chevron.right': '<path d="M9 6l6 6-6 6"/>', 'square.and.arrow.up': '<path d="M12 15V4M8 7.500L12 4l4 3.500M5 12v7h14v-7"/>',
+  'link': '<path d="M10 14a4 4 0 005.700 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1"/>',
+  'info.circle': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500v.3"/>', 'bolt.fill': '<path d="M13 2L4 14h6l-1 8 9-12h-6z" class="fill"/>',
+};
+export function icon(name, size = 16) {
+  return h('svg.icon', { viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', 'data-key': name, 'data-html': '', html: P[name] || '<circle cx="12" cy="12" r="4" class="fill"/>' });
+}
