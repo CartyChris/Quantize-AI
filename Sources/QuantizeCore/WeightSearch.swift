@@ -42,7 +42,7 @@ public struct SearchResult: Codable, Hashable, Sendable {
     public init(query: String, sections: [SearchSection], notes: [String] = []) { self.query = query; self.sections = sections; self.notes = notes }
 }
 
-public enum SearchKind: String, CaseIterable, Sendable, Identifiable {
+public enum SearchKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case auto, tensors, numbers, tokens, concept, activations
     public var id: String { rawValue }
     public var title: String {
