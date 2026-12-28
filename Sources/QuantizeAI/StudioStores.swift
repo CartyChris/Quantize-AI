@@ -107,6 +107,17 @@ final class LabStore {
     var answers: [WeightAnswer] = []
     /// Which AI answers and programs in the Lab. Empty = the one chosen for agent work in Settings.
     var labAI = ""
+    // Search the weights
+    var searching = false
+    var searchMode = false
+    var searchQuery = ""
+    var searchKind: SearchKind = .auto
+    var searchWithAI = false
+    var searchNote = ""
+    var searchError: String?
+    var searchResult: SearchResult?
+    var searchAnswer: SearchAnswer?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var askTask: Task<Void, Never>?
 
@@ -142,6 +153,38 @@ final class LabStore {
     }
 
     func stopAsking() { askTask?.cancel() }
+
+    /// Searches this model's weights: directly, or by having the chosen AI turn the question into searches.
+    func search() {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !searching, !q.isEmpty, let model else { return }
+        if searchWithAI, ai == nil { searchError = "Connect an AI in Settings first."; return }
+        searching = true; searchError = nil; searchResult = nil; searchAnswer = nil; searchNote = "Searching"
+        let kind = searchKind, ai = searchWithAI ? self.ai : nil, py = app.customPython.isEmpty ? nil : app.customPython
+        let job = app.activity.begin("Searching \(model.name): \(q)", provider: ai?.config.kind.title ?? "")
+        searchTask = Task {
+            do {
+                let progress: @Sendable (Double, String) -> Void = { f, n in Task { @MainActor in self.searchNote = n; self.app.activity.progress(job, f, n) } }
+                if let ai {
+                    let a = try await WeightSearch.ask(ai: ai, model: model, question: q, customPython: py, onStep: { s in
+                        Task { @MainActor in self.searchNote = s; self.app.activity.step(job, AgentStep(.info, s)) }
+                    }, onProgress: progress)
+                    if self.model?.url == model.url { searchAnswer = a }
+                } else {
+                    let r = try await WeightSearch.search(model: model.url, query: q, kind: kind, customPython: py, onProgress: progress)
+                    if self.model?.url == model.url { searchResult = r }
+                }
+                app.activity.finish(job, ok: true)
+            } catch {
+                let m = error is CancellationError || Task.isCancelled ? "Stopped" : error.localizedDescription
+                if m != "Stopped" { searchError = m }
+                app.activity.finish(job, ok: false, note: m)
+            }
+            searching = false
+        }
+    }
+
+    func stopSearch() { searchTask?.cancel() }
 
     /// The connected AI edits the weights directly from a plain-English goal, measuring every change.
     func programWeights(goal: String? = nil) {
@@ -229,6 +272,7 @@ final class LabStore {
                     self.model = m; self.stats = [:]; self.selected = nil; self.grid = nil; self.gridFor = nil
                     self.importance = []; self.ops = []; self.lastOutput = nil; self.sparse = nil
                     self.stopAsking(); self.answers = []; self.program = nil
+                    self.stopSearch(); self.searchResult = nil; self.searchAnswer = nil; self.searchError = nil
                     self.app.section = .lab
                     self.loadStats()
                 case .failure(let e): self.error = e.localizedDescription

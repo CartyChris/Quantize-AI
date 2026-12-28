@@ -138,7 +138,8 @@ enum LaunchArguments {
                 }
             }
         }
-        if let p = value("--lab") { Task { try? await Task.sleep(nanoseconds: 900_000_000); app.lab.open(URL(fileURLWithPath: p)); try? await Task.sleep(nanoseconds: 3_500_000_000); if let t = value("--tensor") { app.lab.select(t) } } }
+        if let p = value("--lab") { Task { try? await Task.sleep(nanoseconds: 900_000_000); app.lab.open(URL(fileURLWithPath: p)); try? await Task.sleep(nanoseconds: 3_500_000_000); if let t = value("--tensor") { app.lab.select(t) }
+                if let q = value("--search") { app.lab.searchMode = true; app.lab.searchQuery = q; app.lab.search() } } }
         if let p = value("--student") { Task { try? await Task.sleep(nanoseconds: 900_000_000); app.train.setStudent(URL(fileURLWithPath: p)) } }
         if args.contains("--train") { Task { try? await Task.sleep(nanoseconds: 5_000_000_000); app.train.refresh(); app.train.config.numLayers = app.train.student?.layerCount ?? 8; app.train.config.autoIters = false; app.train.config.iters = 120; app.train.start() } }
         if let p = value("--capture") { Task { try? await Task.sleep(nanoseconds: UInt64((Double(value("--after") ?? "") ?? 5) * 1e9)); capture(to: p, title: value("--window")); NSApp.terminate(nil) } }

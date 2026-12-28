@@ -201,7 +201,15 @@ struct LabView: View {
         Group {
             if let model = lab.model {
                 HSplitView {
-                    mapPane(model, lab).frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity).background(Theme.pane)
+                    VStack(spacing: 0) {
+                        Picker("", selection: $lab.searchMode) {
+                            Text("Map").tag(false)
+                            Text("Search").tag(true)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 180).padding(.top, 10).padding(.bottom, 6)
+                        if lab.searchMode { WeightSearchPane(model: model) } else { mapPane(model, lab) }
+                    }
+                    .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity).background(Theme.pane)
                     ScrollView { LabInspector(model: model).padding(16) }
                         .frame(minWidth: 340, idealWidth: 380, maxWidth: 460)
                         .background(Theme.pane)
@@ -524,6 +532,109 @@ struct ModelPickerEmpty: View {
             }
             .padding(.horizontal, 36).padding(.vertical, 24).frame(maxWidth: .infinity, minHeight: geo.size.height)
         } }
+    }
+}
+
+// MARK: - Searching the weights
+
+struct WeightSearchPane: View {
+    @Environment(AppModel.self) private var app
+    let model: SourceModel
+
+    private let examples = ["Paris France capital", "cooking food recipes", "attention layer:2", "max>5", "zeros>1%", "value:0.25"]
+
+    var body: some View {
+        @Bindable var lab = app.lab
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 17)).foregroundStyle(.secondary)
+                    TextField(lab.searchWithAI ? "Ask anything about this model" : "Search these weights", text: $lab.searchQuery)
+                        .textFieldStyle(.plain).font(.system(size: 17)).onSubmit { lab.search() }
+                    if lab.searching {
+                        Button("Stop") { lab.stopSearch() }.buttonStyle(SoftButtonStyle())
+                    } else {
+                        Button("Search") { lab.search() }.buttonStyle(SoftButtonStyle(tint: Theme.indigo))
+                            .disabled(lab.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 11)
+                .background(Capsule().fill(Theme.fill))
+                .overlay(Capsule().strokeBorder(Theme.brandHorizontal, lineWidth: 1.2))
+
+                HStack(spacing: 6) {
+                    ForEach(SearchKind.allCases) { k in
+                        Button { lab.searchKind = k } label: { Chip(text: k.title, tint: Theme.indigo, filled: lab.searchKind == k) }
+                            .buttonStyle(.plain).disabled(lab.searchWithAI)
+                    }
+                }
+                .opacity(lab.searchWithAI ? 0.4 : 1)
+                HStack(spacing: 10) {
+                    Toggle("Ask my AI", isOn: $lab.searchWithAI).toggleStyle(.switch).controlSize(.small).disabled(lab.searching)
+                    if lab.searchWithAI { LabAIPicker() }
+                }
+                if lab.searchWithAI { Text(WeightSearch.privacy).font(.system(size: 11)).foregroundStyle(.secondary) }
+
+                if lab.searching {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(lab.searchNote).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                if let e = lab.searchError { Label(e, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Theme.fit(.tight)).textSelection(.enabled) }
+
+                if let a = lab.searchAnswer {
+                    Card {
+                        VStack(alignment: .leading, spacing: 8) {
+                            MarkdownText(text: a.answer)
+                            ForEach(a.warnings, id: \.self) { w in Label(w, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Theme.fit(.tight)) }
+                            Text("Answered by \(a.by) · searched: \(a.searches.joined(separator: ", "))").font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !a.cited.isEmpty { Text("Cited results").sectionTitle() }
+                    ForEach(a.cited) { row($0, showID: true) }
+                } else if let r = lab.searchResult {
+                    ForEach(r.notes, id: \.self) { Text($0).font(.system(size: 12.5, weight: .medium)) }
+                    ForEach(r.sections, id: \.kind) { s in
+                        HStack(spacing: 8) {
+                            Text(s.title).sectionTitle()
+                            if s.weak { Chip(text: "Weak", symbol: "exclamationmark", tint: Theme.fit(.tight)) }
+                        }
+                        if !s.note.isEmpty { Text(s.note).font(.system(size: 11)).foregroundStyle(.secondary) }
+                        ForEach(s.hits) { row($0) }
+                        if s.total > s.hits.count { Text("Showing \(s.hits.count) of \(s.total.formatted()).").font(.system(size: 11)).foregroundStyle(.secondary) }
+                    }
+                } else if !lab.searching, lab.searchError == nil {
+                    Text("Find tensors, numbers, words and neurons. A match is a statistical association in the weights, not a stored fact.")
+                        .font(.system(size: 12.5)).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        ForEach(examples, id: \.self) { e in
+                            Button(e) { lab.searchQuery = e; lab.search() }.buttonStyle(SoftButtonStyle())
+                        }
+                    }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func row(_ h: SearchHit, showID: Bool = false) -> some View {
+        Button { if let t = h.tensor { app.lab.select(t) } } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text((showID ? "[\(h.id)] " : "") + h.title).font(.system(size: 12.5, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.readable(Theme.indigo)).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if h.weak == true { Text("weak").font(.system(size: 10.5)).foregroundStyle(Theme.fit(.tight)) }
+                    if h.kind != "number" { Text(String(format: "%.3g", h.score)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary) }
+                }
+                Text([h.snippet, h.detail].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(app.lab.selected == h.tensor && h.tensor != nil ? Theme.indigo.opacity(0.14) : Theme.fill))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

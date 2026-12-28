@@ -1,0 +1,24 @@
+Chat checks for 1.5.2 (stand-in model server), last of 10 identical passing runs:
+PASS full reply identical 12380 bytes, finish stop, tps 99.5
+PASS one history entry 
+PASS slow text shows at once 98 of at least 96 bytes
+PASS slow reply identical 
+PASS stop keeps a clean prefix 3941 -> 3958 bytes
+PASS stopped chat is saved 
+PASS stop then ask again 6 messages
+PASS error keeps all that arrived error: boom
+PASS auto-continue joins exactly tokens 800
+PASS opening another chat mid-reply 
+PASS burst then pause shows everything 217 of 217 bytes
+PASS New Chat mid-reply saves all of it 
+PASS New Chat at 610 ms keeps a clean prefix 
+PASS New Chat at 620 ms keeps a clean prefix 
+PASS New Chat at 630 ms keeps a clean prefix 
+PASS New Chat at 640 ms keeps a clean prefix 
+PASS New Chat at 650 ms keeps a clean prefix 
+PASS deleted chat stays deleted 
+PASS history in memory = history on disk 12 vs 12
+
+Real llama-server, SmolLM2-135M Q8_0, 512-token window:
+PASS sliding on: six turns past the window all answer
+PASS sliding off (control): the window really overflows (HTTP 400, exceed_context_size)

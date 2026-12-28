@@ -24,7 +24,7 @@ func client(_ kind: String?, model: String? = nil) -> AIClient? {
     return AIClient(config: AIProviderConfig(kind: k, model: model, baseURL: flag("--base")), apiKey: flag("--base") == nil ? nil : "local")
 }
 
-guard let cmd = args.first else { die("usage: qai inspect|plan|run|ai|chat|library …") }
+guard let cmd = args.first else { die("usage: qai inspect|plan|run|ai|chat|library|search …") }
 
 let sem = DispatchSemaphore(value: 0)
 Task {
@@ -206,6 +206,27 @@ Task {
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let r = try await ArchLab.sparsify(source: m, experts: Int(flag("--experts") ?? "8")!, active: Int(flag("--active") ?? "6")!, recoverSteps: Int(flag("--recover") ?? "0")!, calibration: nil, outputRoot: URL(fileURLWithPath: flag("--out")!)) { _, n in print("   \(n)") }
             print(r)
+        case "search" where args.count > 2 && FileManager.default.fileExists(atPath: args[1]): // search <model> <query> [--kind auto|tensors|numbers|tokens|concept|activations] [--limit 10] [--ai kind] [--json]
+            guard args.count > 2 else { die("usage: qai search <model> <query> [--kind ..] [--ai kind] [--json]") }
+            let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
+            let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
+            func json<T: Encodable>(_ v: T) throws { print(String(decoding: try enc.encode(v), as: UTF8.self)) }
+            func show(_ h: SearchHit) { print("  \(h.id)  \(h.title)  \(String(format: "%.3g", h.score))\n      \(h.snippet)" + (h.detail.map { " · \($0)" } ?? "")) }
+            if let kind = flag("--ai") {
+                guard let ai = client(kind, model: flag("--model")) else { die("unknown AI") }
+                print(WeightSearch.privacy)
+                let a = try await WeightSearch.ask(ai: ai, model: m, question: args[2], onStep: { print("… \($0)") })
+                if has("--json") { try json(a); break }
+                print("\nANSWER (\(a.by))\n\(a.answer)")
+                for h in a.cited { show(h) }
+                for w in a.warnings { print("! \(w)") }
+            } else {
+                guard let kind = SearchKind(rawValue: flag("--kind") ?? "auto") else { die("unknown kind") }
+                let r = try await WeightSearch.search(model: m.url, query: args[2], kind: kind, limit: Int(flag("--limit") ?? "") ?? 10)
+                if has("--json") { try json(r); break }
+                for s in r.sections { print("\n\(s.title)\(s.weak ? "  [weak]" : "")\n\(s.note)"); s.hits.forEach(show) }
+                for n in r.notes { print("\n\(n)") }
+            }
         case "search":
             for h in try await HuggingFaceHub.search(args[1], format: flag("--format") ?? "gguf", limit: 5) { print(h.id, h.downloads, h.likes, h.gated) }
             if let first = try await HuggingFaceHub.search(args[1], format: flag("--format") ?? "gguf", limit: 1).first {
@@ -359,7 +380,7 @@ Task {
                           "Final answer: a heap of size k keeps the k largest values; total cost O(n log k), memory O(k), tested on three cases."]
             let tags = [(name: "m:plain", digest: "aa"), (name: "m:fast", digest: "aa"), (name: "other:latest", digest: "bb")]
             let proof = [WeightEvidence(id: 1, tool: "neuron", args: "{\"index\":12,\"layer\":3}", result: "par"), WeightEvidence(id: 2, tool: "ablate", args: "{}", result: "0.2")]
-            let checks: [(String, Bool)] = [
+            var checks: [(String, Bool)] = [
                 ("circular fires on a repeated step", await run([loop, loop + " Again."]).contains("circular")),
                 ("circular quiet on varied steps", !(await run(varied)).contains("circular")),
                 ("empty fires on a blank answer", await run([""]).contains("empty")),
@@ -378,6 +399,18 @@ Task {
                 ("nvidia: a Hugging Face name is accepted, a GGUF is refused", NvidiaKit.problem(with: "Qwen/Qwen2.5-7B-Instruct") == nil && NvidiaKit.problem(with: "/x/model.gguf") != nil),
                 ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
             ]
+            // Search: a stubbed AI searches once, then cites one real hit and one that does not exist.
+            var turn = 0, sent = ""
+            let asked = try? await WeightSearch.ask(question: "where is par?", by: "stub", complete: { _, prompt in
+                turn += 1; sent = prompt
+                return turn == 1 ? #"{"search":[{"query":"par","kind":"tokens"}]}"# : #"{"answer":"It is a token [H1] [H9].","cite":["H1","H9"]}"#
+            }, run: { q, _ in SearchResult(query: q, sections: [SearchSection(kind: "tokens", title: "Tokens", hits: [SearchHit(id: "H1", kind: "token", title: "par", snippet: "token 5", score: 1, detail: "weight = 0.1234")])]) })
+            checks.append(("search: the AI's search runs and its citation is shown", asked?.searches == ["par (words)"] && asked?.cited.map(\.id) == ["H1"]))
+            checks.append(("search: an invented citation is removed and flagged", asked?.answer == "It is a token [H1]." && asked?.warnings.contains { $0.contains("H9") } == true))
+            checks.append(("search: raw values are never sent to the AI", sent.contains("H1 [token]") && !sent.contains("0.1234")))
+            var rounds = 0
+            _ = try? await WeightSearch.ask(question: "q", by: "stub", complete: { _, _ in rounds += 1; return #"{"search":[{"query":"x"}]}"# }, run: { q, _ in SearchResult(query: q, sections: []) })
+            checks.append(("search: the AI gets four rounds, then must answer", rounds == 5))
             let t = CodeTask(skill: "s", entry: "f", prompt: "", tests: "assert f(1) == 2\nassert f(2) == 4\nx = 3\nassert f(x) == 7")
             let partial = await CodeGym.gradeForTest("```python\ndef f(n):\n    return n * 2\n```", t)
             var allOK = true

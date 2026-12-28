@@ -996,7 +996,7 @@ final class ChatStore {
                     let before = at().map { messages[$0].content.count } ?? 0
                     do {
                         for try await d in ChatClient.stream(server: server, messages: history, params: params(thinking: think)) {
-                            guard let i = at() else { break }
+                            guard let i = at(), !Task.isCancelled else { break }   // after Stop, nothing more is shown: it would not be saved
                             switch d {
                             case .content(let c): newContent += c
                             case .reasoning(let r): newReasoning += r
