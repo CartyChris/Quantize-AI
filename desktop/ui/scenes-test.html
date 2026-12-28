@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scene test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; transition: none !important; } /* screenshots must not catch the fade-in */
+  #error { position: fixed; inset: 0; margin: 0; padding: 16px; overflow: auto; background: #700; color: #fff; font: 12px monospace; white-space: pre-wrap; }
+  #error:empty { display: none; }
+</style>
+<canvas></canvas>
+<pre id="error"></pre>
+<script>
+  // Runs before the module so that import and syntax errors show up too.
+  const show = m => { document.getElementById('error').textContent += m + '\n'; };
+  addEventListener('error', e => show(e.message), true);
+  addEventListener('unhandledrejection', e => show(e.reason));
+</script>
+<script type="module">
+  // ?scene=<id>&light=0|1  also: t=<seconds>, strength=, quality=, themed=1, pulse=1
+  import { createScene, SCENE_KINDS } from './scenes.js';
+  const q = new URLSearchParams(location.search);
+  const canvas = document.querySelector('canvas');
+  const s = createScene(canvas);
+  const kind = q.get('scene') || 'quantum';
+  if (!s) show('createScene returned null: WebGL2 or float render targets are unavailable.');
+  else if (!SCENE_KINDS.some(k => k.id === kind)) show(`Unknown scene "${kind}".`);
+  else {
+    canvas.addEventListener('sceneerror', e => show(e.detail.message));
+    s.set({
+      kind, light: q.get('light') === '1', pauses: false,
+      strength: Number(q.get('strength') || 0.75), quality: q.get('quality') || 'balanced',
+      themed: q.get('themed') === '1', palette: [[1, 0.1, 0.02], [0.9, 0.4, 0.02], [0.1, 0.8, 0.2]],
+      ...(q.has('t') && { time: Number(q.get('t')) }),
+    });
+    if (q.get('pulse') === '1') s.pulse();
+  }
+</script>
