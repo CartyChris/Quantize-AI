@@ -9,12 +9,12 @@ export const PRESETS = {
 };
 export const card = (opts, ...kids) => h('div.card', { class: [opts?.highlighted && 'highlighted', opts?.fill && 'fill'].filter(Boolean).join(' ') || false, style: opts?.padding !== undefined ? { padding: opts.padding + 'px' } : false }, ...kids);
 export const chip = (text, symbol, tint, filled) => h('span.chip', { class: [tint, filled && 'filled'].filter(Boolean).join(' ') || false }, symbol && icon(symbol, 11), text);
-const FIT = { comfortable: ['Fits comfortably', 'checkmark', 'green'], tight: ['Tight fit', 'exclamationmark', 'orange'], tooBig: ['Too big', 'xmark', 'red'] };
+const FIT = { comfortable: ['Fits', 'checkmark', 'green'], tight: ['Tight', 'exclamationmark', 'orange'], tooBig: ['Too big', 'xmark', 'red'] };
 export const fitChip = (fit, title) => { const [t, s, c] = FIT[fit] || ['Unknown', 'questionmark', 'gray']; return chip(title || t, s, c); };
 export const button = (label, { kind = 'soft', symbol, tint, disabled, onclick, title } = {}) =>
   h('button.btn', { class: `${kind}${tint ? ' ' + tint : ''}`, disabled, onclick, title, 'aria-label': label || title }, symbol && icon(symbol, kind === 'primary' ? 15 : 13), label);
 export const emptyPane = (title, symbol, text, ...actions) =>
-  h('div.empty', h('div.empty-card', h('div.empty-mark', icon(symbol, 34)), h('h2', title), h('p', text)), actions.length ? h('div.row', ...actions) : null);
+  h('div.empty', h('div.empty-card', h('div.empty-mark', icon(symbol, 34)), h('h2', title), h('p', text), actions.length ? h('div.row', ...actions) : null));
 export const sectionTitle = (t) => h('h3.section-title', t);
 export const metricTile = (title, value, caption, tint) => h('div.metric', h('div.metric-title', title), h('div.metric-value', { class: tint || false }, value), caption && h('div.metric-caption', caption));
 export const fidelityRing = (value, size = 44) => {
@@ -58,3 +58,39 @@ function inline(s, api) {
   parts.push(s.slice(last));
   return parts;
 }
+
+// ---- formatting (Fmt in Util.swift)
+export const bytes = (n) => { n = Number(n) || 0; return n >= 1e9 ? `${(n / 1e9).toFixed(n >= 1e10 ? 1 : 2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(0)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(0)} KB` : `${n} B`; };
+export const params = (n) => { n = Number(n) || 0; return n >= 1e9 ? `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(0)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n); };
+export const duration = (s) => { if (s < 1) return `${Math.round(s * 1000)} ms`; if (s < 60) return `${s.toFixed(1)}s`; const m = Math.floor(s / 60), r = Math.floor(s) % 60; return m < 60 ? `${m}m ${r}s` : `${Math.floor(m / 60)}h ${m % 60}m`; };
+export const FORMATS = { gguf: 'GGUF', mlx: 'MLX', hf: 'Safetensors' };
+export const ORIGINS = ['Quantize AI', 'LM Studio', 'Ollama', 'Hugging Face', 'Added'];
+export const fitFor = (need, budgetGB) => { const b = budgetGB * 1073741824; return need <= b * 0.70 ? 'comfortable' : need <= b * 0.86 ? 'tight' : 'tooBig'; };
+export const budget = (state) => state.app?.profile?.modelBudgetGB ?? state.app?.hardware?.ramGB ?? 16;
+
+// ---- controls
+export const spinner = () => h('div.spinner');
+export const tool = (symbol, title, onclick, { disabled, on } = {}) => h('button.tool', { class: on && 'on', title, 'aria-label': title, disabled, onclick }, icon(symbol, 17));
+export const segmented = (options, value, onpick, disabled) => h('div.segmented', options.map(([v, label]) => h('button', { class: v === value && 'on', disabled, 'aria-pressed': String(v === value), onclick: () => onpick(v) }, label)));
+export const select = (value, options, onpick, { disabled, label } = {}) => h('select', { disabled, 'aria-label': label, onchange: (e) => onpick(options[e.target.selectedIndex][0]) }, options.map(([v, t]) => h('option', { selected: v === value }, t)));
+export const toggle = (label, on, onset, { disabled, sw } = {}) => h('label.toggle', { class: sw && 'sw' }, h('span', label), h('input', { type: 'checkbox', checked: !!on, disabled, onchange: (e) => onset(e.target.checked) }));
+export const slider = (value, min, max, step, onset, label) => h('input', { type: 'range', min, max, step, 'aria-label': label, value: String(value), oninput: (e) => onset(Number(e.target.value)) });
+export const stepper = (label, value, min, max, step, onset) => h('div.field', h('span', label), h('div.pm',
+  h('button', { 'aria-label': 'Decrease', disabled: value <= min, onclick: () => onset(Math.max(min, value - step)) }, '−'), h('button', { 'aria-label': 'Increase', disabled: value >= max, onclick: () => onset(Math.min(max, value + step)) }, '+')));
+export const field = (label, ...kids) => h('div.field', h('span', label), h('div.field-value', ...kids));
+export const group = (title, ...kids) => h('section.group', title && h('h4', title), h('div.group-body', ...kids));
+export const note = (t) => h('p.hint', t);
+// A SwiftUI Menu: items are {label, onclick, symbol, checked, disabled}, {section: 'Title'}, or '-' for a divider.
+export function menu(ui, id, trigger, items, { up, left, cls } = {}) {
+  const open = ui.local.menu === id, close = () => { ui.local.menu = null; ui.render(); };
+  return h('div.popmenu', { class: cls },
+    h('button', { class: `menu-trigger ${trigger.cls || 'tool'}`, title: trigger.title, 'aria-label': trigger.title, 'aria-expanded': String(open), onclick: (e) => { e.stopPropagation(); ui.local.menu = open ? null : id; ui.render(); } }, trigger.content),
+    open && h('div.menu-scrim', { onclick: close }),
+    open && h('div.menu-list', { class: [up && 'up', left && 'left'].filter(Boolean).join(' ') || false }, items.filter(Boolean).map((i) => i === '-' ? h('hr') : i.section ? h('div.menu-head', i.section)
+      : h('button', { disabled: i.disabled, class: i.danger && 'danger', onclick: () => { close(); i.onclick?.(); } }, h('span.menu-mark', i.checked ? icon('checkmark', 12) : i.symbol ? icon(i.symbol, 13) : null), h('span', i.label)))));
+}
+// A SwiftUI DisclosureGroup whose open state survives re-renders.
+export const disclosure = (ui, id, label, ...kids) => {
+  const open = !!ui.local[id];
+  return h('div.disclosure', h('button.plain.disclosure-head', { 'aria-expanded': String(open), onclick: () => { ui.local[id] = !open; ui.render(); } }, icon(open ? 'chevron.down' : 'chevron.right', 10), label), open && h('div.disclosure-body', ...kids));
+};
