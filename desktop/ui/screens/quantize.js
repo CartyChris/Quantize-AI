@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { card, chip, fitChip, button, sectionTitle, metricTile, fidelityRing, formatIcon, progress, bytes, params, duration, FORMATS, fitFor, budget, spinner, tool, segmented, select, toggle, stepper, field, group, note, menu, disclosure } from '../components.js';
 
 export const title = 'Quantize';
+export const heading = (state) => state.quantize?.source?.name;
 export const subtitle = (s) => { const m = s.quantize?.source; return m ? `${FORMATS[m.format] || m.format} · ${params(m.paramCount)} parameters · ${bytes(m.sizeBytes)}` : ''; };
 export const toolbar = (state, api, ui) => {
   const q = state.quantize || {};
@@ -159,7 +160,7 @@ function resultCard(report, api) {
       report.reasoning && h('p.secondary.selectable', report.reasoning),
       (report.tips || []).map((t) => h('div.line.secondary', icon('lightbulb', 13), t)),
       h('div.row', rec && button(`Chat with ${report.recommended || 'it'}`, { kind: 'primary', symbol: 'bubble.left.and.bubble.right.fill', onclick: () => api.call('chat.load', { path: rec.outputPath }) }),
-        rec && button('Show in Finder', { symbol: 'folder', onclick: () => api.call('app.reveal', { path: rec.outputPath }) }),
+        rec && button('Show in File Manager', { symbol: 'folder', onclick: () => api.call('app.reveal', { path: rec.outputPath }) }),
         button('Report', { symbol: 'doc.text', onclick: () => api.call('app.reveal', { path: `${report.outputDir}${sep}REPORT.md` }) }))),
     points.length > 1 && h('div.col', { style: { gap: '4px' } }, sectionTitle('Size vs. fidelity'), chart(points))));
 }
@@ -243,7 +244,7 @@ function detail(state, api, ui, s, m, est) {
     })));
     const act = (method) => () => api.call(method, { url: m.outputPath, name: m.outputPath.split(/[\\/]/).pop().replace(/\.[^.]+$/, '') });
     out.push(h('div.row', button('Chat', { symbol: 'bubble.left.fill', tint: 'accent', onclick: () => api.call('chat.load', { path: m.outputPath }) }),
-      button('Show in Finder', { symbol: 'folder', onclick: () => api.call('app.reveal', { path: m.outputPath }) }),
+      button('Show in File Manager', { symbol: 'folder', onclick: () => api.call('app.reveal', { path: m.outputPath }) }),
       s.format === 'gguf' && button('Add to Ollama', { symbol: 'plus.circle', onclick: act('app.addToOllama') }),
       button('Add to LM Studio', { symbol: 'plus.circle', onclick: () => api.call('app.linkIntoLMStudio', { url: m.outputPath, name: q.source?.name || 'model' }) })));
   } else if (est) {

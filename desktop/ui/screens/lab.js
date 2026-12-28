@@ -5,6 +5,7 @@ import { card, chip, button, metricTile } from '../components.js';
 import * as k from '../studio-kit.js';
 
 export const title = 'Weight Lab';
+export const heading = (state) => state.lab?.model?.name;
 export const subtitle = (state) => {
   const m = state.lab?.model;
   return m ? `${(m.tensors || []).length} tensors · ${m.layerCount} blocks · ${k.fmt.params(m.paramCount)} parameters` : 'See and edit the weights';

@@ -40,7 +40,7 @@ function modelCard(state, api, ui, m) {
   const owned = m.origin === 'Quantize AI' || m.origin === 'Added';
   const items = [
     { label: picked ? 'Remove from Compare' : 'Add to Compare', onclick: () => api.call('compare.toggle', { id }) },
-    { label: 'Show in Finder', onclick: () => api.call('app.reveal', { path: m.url }) },
+    { label: 'Show in File Manager', onclick: () => api.call('app.reveal', { path: m.url }) },
     { label: 'Copy Path', onclick: () => navigator.clipboard.writeText(m.url) }, '-',
     m.format === 'gguf' && m.origin !== 'Ollama' && { label: 'Add to Ollama', onclick: () => api.call('app.addToOllama', { url: m.url, name: m.name }) },
     m.origin !== 'LM Studio' && { label: 'Add to LM Studio', onclick: () => api.call('app.linkIntoLMStudio', { url: m.url, name: m.group || m.name }) },

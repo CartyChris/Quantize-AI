@@ -53,16 +53,16 @@ function providers(state, api, ui) {
         KEYED.includes(kind) && [text(config.baseURL, setConfig('baseURL'), { placeholder: 'Base URL', ...mono }),
           kind === 'openAICompatible' && h('div', menu(ui, 'presets', { cls: 'btn soft', content: 'Presets' }, PRESET_URLS.map(([t, u]) => ({ label: t, onclick: () => setConfig('baseURL')(u) })), { left: true })),
           h('input', { type: 'password', placeholder: 'API key', 'aria-label': 'API key', onchange: (e) => api.call('app.setKey', { account: kind, value: e.target.value }), value: '' }),
-          note('Stored in your macOS Keychain. Never written to disk in plain text.')],
+          note('Stored in a file only your user account can read. It is not encrypted.')],
         kind === 'local' ? note('Open Chat, load any model, then come back. Bigger models follow multi-step instructions better; a 4B model handles simple requests.')
           : kind === 'customCLI' ? [text(config.command, setConfig('command'), { placeholder: 'my-cli --model best {prompt}', ...mono }), note('Use {prompt} or {prompt_file} in the command. Without a placeholder, the prompt is piped to standard input. The reply is read from standard output.')]
           : h('div.row', text(config.model, setConfig('model'), { placeholder: cli ? 'Model (blank = the CLI’s default)' : 'Model', ...mono }),
             KEYED.includes(kind) && [menu(ui, 'models', { cls: 'btn soft', content: 'Models' }, ui.local.models?.length ? ui.local.models.map((m) => ({ label: m, onclick: () => setConfig('model')(m) })) : [{ label: 'Press Fetch first', disabled: true }]),
               button('Fetch', { onclick: async () => { const r = await api.call('app.listModels', { kind }); if (r) { ui.local.models = r; ui.local.result = { kind, ok: true, text: `${r.length} models available.` }; ui.render(); } } })]),
-        cli && note(`Quantize AI runs \`${cli}\` in non-interactive mode, with no tools and no access to your files. Sign in once by running \`${cli}\` in Terminal.`)),
+        cli && note(`Quantize AI runs \`${cli}\` in non-interactive mode, with no tools and no access to your files. Sign in once by running \`${cli}\` in a terminal.`)),
       group(null, h('div.row', button(app.activeProvider === kind ? 'In Use' : 'Use This AI', { symbol: app.activeProvider === kind ? 'checkmark' : 'bolt.fill', disabled: app.activeProvider === kind, onclick: () => api.set('app.activeProvider', kind) }),
         h('button.btn.soft', { disabled: ui.local.testing === kind, onclick: test }, ui.local.testing === kind && spinner(), ui.local.testing === kind ? 'Testing…' : 'Test Connection'),
-        health(kind) === false && ['claudeCode', 'codex'].includes(kind) && button('Sign In…', { title: 'Opens Terminal on the official sign-in. Come back here when it is done.', onclick: () => api.call('app.signIn', { kind }) })),
+        health(kind) === false && ['claudeCode', 'codex'].includes(kind) && button('Sign In…', { title: 'Opens a terminal on the official sign-in. Come back here when it is done.', onclick: () => api.call('app.signIn', { kind }) })),
       result && h('div.line.selectable', { class: result.ok ? 'good-text' : 'bad-text' }, icon(result.ok ? 'checkmark.circle.fill' : 'xmark.octagon.fill', 13), result.text))));
 }
 
@@ -87,7 +87,7 @@ function tools(state, api, ui) {
     group('Add a server', h('div.col.add-server', input('name', 'Name', 'files'), input('command', 'Command or URL', 'npx -y @modelcontextprotocol/server-filesystem ~/Documents   or   https://…/mcp')),
       h('div.row', button('Add', { disabled: !(ui.local.command || '').trim(), onclick: add }),
         button('Import from a JSON File…', { onclick: async () => { const url = await api.pick({ kind: 'file', title: 'Choose a file with an “mcpServers” section, such as Claude Desktop’s configuration.', filters: [{ name: 'JSON', extensions: ['json'] }] }); if (url) api.call('toolServers.importJSON', { url }); } })),
-      note('A server is a program that runs on this PC with your permissions. Add only ones you trust. Its environment variables are kept in your Keychain.'))];
+      note('A server is a program that runs on this PC with your permissions. Add only ones you trust. Its environment variables are kept in a file only your user account can read, not encrypted.'))];
 }
 
 function roles(state, api, ui) {
@@ -99,8 +99,7 @@ function roles(state, api, ui) {
     stepper(`Wait up to ${app.aiTimeoutMinutes ?? 10} min for each reply`, app.aiTimeoutMinutes ?? 10, 1, 60, 1, (v) => api.set('app.aiTimeoutMinutes', v)),
     toggle('Send Brain notes with every request', app.shareBrainNotes, (v) => api.set('app.shareBrainNotes', v), { sw: true }),
     app.agentTools && disclosure(ui, 'agentTools', `Tools your AI can use (${app.agentTools.length})`, app.agentTools.map((t) => field(h('span.mono', t.name), h('span.small.secondary', t.summary))))),
-  group('Activity box', toggle('Show the floating activity box', app.hudEnabled, (v) => api.set('app.hudEnabled', v), { sw: true }),
-    toggle('Bounce the Dock icon and play a sound when a task finishes in the background', app.notifyWhenDone, (v) => api.set('app.notifyWhenDone', v), { sw: true }))];
+  group('Activity box', toggle('Show the floating activity box', app.hudEnabled, (v) => api.set('app.hudEnabled', v), { sw: true }))];
 }
 
 function machine(state, api) {
@@ -108,7 +107,7 @@ function machine(state, api) {
   const set = (k) => (v) => api.set('app.profile', { ...p, [k]: v });
   const gb = (label, k) => field(label, h('input.numbox', { type: 'number', min: 0, 'aria-label': label, onchange: (e) => set(k)(Number(e.target.value) || 0), value: String(p[k] ?? 0) }), 'GB');
   return [group('Plan for', toggle(`Use this PC’s own specs (${hw.summary || `${hw.chip} · ${Math.round(hw.ramGB || 0)} GB`})`, p.useDetected, set('useDetected'), { sw: true }),
-    p.useDetected === false && [field('Chip', text(p.chip, set('chip'), { placeholder: 'Apple M2 Pro' })), gb('Memory', 'ramGB')], gb('Keep free for other apps', 'reservedGB'), field('Available for models', `${Math.floor(p.modelBudgetGB || 0)} GB`)),
+    p.useDetected === false && [field('Chip', text(p.chip, set('chip'), { placeholder: 'RTX 4070' })), gb('Memory', 'ramGB')], gb('Keep free for other apps', 'reservedGB'), field('Available for models', `${Math.floor(p.modelBudgetGB || 0)} GB`)),
   group('Tell your AI more', h('textarea', { rows: 5, 'aria-label': 'Tell your AI more', onchange: (e) => set('notes')(e.target.value), value: p.notes || '' }), note('For example: “I usually have Xcode open”, “prefer speed over quality”, “also plan for my 8 GB MacBook Air”.')),
   group('What every AI request includes', h('div.mono.secondary.selectable', { style: { 'white-space': 'pre-wrap' } }, p.promptText || ''))];
 }
@@ -168,7 +167,7 @@ function engines(state, api) {
 function general(state, api) {
   const app = state.app || {}, hw = app.hardware || {};
   return [group('Output', field('Save quantized models to', h('span.secondary.ellipsis', app.outputRoot || '')),
-    h('div.row', button('Change…', { onclick: async () => { const p = await api.pick({ kind: 'folder' }); if (p) api.set('app.outputRoot', p); } }), button('Show in Finder', { onclick: () => api.call('app.reveal', { path: app.outputRoot }) })),
+    h('div.row', button('Change…', { onclick: async () => { const p = await api.pick({ kind: 'folder' }); if (p) api.set('app.outputRoot', p); } }), button('Show in File Manager', { onclick: () => api.call('app.reveal', { path: app.outputRoot }) })),
     app.freeBytes != null && field('Free space', h('span.secondary', bytes(app.freeBytes)))),
   group('Hugging Face', h('input', { type: 'password', placeholder: 'Access token (only for gated models)', 'aria-label': 'Access token (only for gated models)', onchange: (e) => api.call('app.setKey', { account: 'huggingface', value: e.target.value }), value: '' }), note('Stored in your macOS Keychain.')),
   group('This PC', field('Chip', h('span.secondary', hw.chip || '')), field('Memory', h('span.secondary', `${Math.round(hw.ramGB || 0)} GB`)), field('CPU cores', h('span.secondary', `${hw.cores ?? '—'} (${hw.performanceCores ?? '—'} performance)`))),

@@ -82,7 +82,7 @@ function body() {
   return h('div.main',
     h('header.toolbar',
       h('button.tool', { title: 'Toggle sidebar', onclick: () => { sidebarHidden = !sidebarHidden; render(); } }, icon('sidebar.left', 18)),
-      h('div.titles', h('div.title', subtitle ? META[id][0] : 'Quantize AI'), subtitle && h('div.subtitle', subtitle)),
+      h('div.titles', h('div.title', screen?.heading?.(state) || (subtitle ? META[id][0] : 'Quantize AI')), subtitle && h('div.subtitle', subtitle)),
       h('button.tool', { title: 'Ask your AI to do anything here (Ctrl+K)', 'aria-label': 'Ask AI', onclick: () => api.set('agent.showBar', !state.agent?.showBar) }, icon('sparkles', 18)),
       tools),
     h('div.stage', canvas.cloneNode(false), h('div.screen', { 'data-key': id }, content)),
