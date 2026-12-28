@@ -409,6 +409,12 @@ Task {
             var rounds = 0
             _ = try? await WeightSearch.ask(question: "q", by: "stub", complete: { _, _ in rounds += 1; return #"{"search":[{"query":"x"}]}"# }, run: { q, _ in SearchResult(query: q, sections: []) })
             checks.append(("search: the AI gets four rounds, then must answer", rounds == 5))
+            var odd = 0
+            let recovered = try? await WeightSearch.ask(question: "q", by: "stub", complete: { _, _ in odd += 1; return odd == 1 ? "<function name=search>" : #"{"answer":"done"}"# }, run: { q, _ in SearchResult(query: q, sections: []) })
+            checks.append(("search: a badly formatted reply gets one reminder", odd == 2 && recovered?.answer == "done"))
+            var stuck = 0
+            _ = try? await WeightSearch.ask(question: "q", by: "stub", complete: { _, _ in stuck += 1; return "no json" }, run: { q, _ in SearchResult(query: q, sections: []) })
+            checks.append(("search: and only one", stuck == 2))
             let t = CodeTask(skill: "s", entry: "f", prompt: "", tests: "assert f(1) == 2\nassert f(2) == 4\nx = 3\nassert f(x) == 7")
             let partial = await CodeGym.gradeForTest("```python\ndef f(n):\n    return n * 2\n```", t)
             var allOK = true

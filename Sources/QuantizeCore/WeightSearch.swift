@@ -108,15 +108,18 @@ public enum WeightSearch {
                            run: (_ query: String, _ kind: SearchKind) async throws -> SearchResult,
                            onStep: (String) -> Void = { _ in }) async throws -> SearchAnswer {
         var hits: [String: SearchHit] = [:], order: [String] = [], searches: [String] = [], log = "", warnings: [String] = []
-        var answer: String?, cite: [String] = []
+        var answer: String?, cite: [String] = [], reminded = false
         for round in 0...maxRounds {
             try Task.checkCancellation()
             var prompt = (modelNote.isEmpty ? "" : modelNote + "\n\n") + "QUESTION: \(question)\n"
             if !log.isEmpty { prompt += "\nSEARCH RESULTS SO FAR\n" + log }
             prompt += round == maxRounds ? "\nNo searches are left. Reply with the answer object now." : "\nSearch rounds left: \(maxRounds - round)."
+            if reminded && log.isEmpty { prompt += "\nYour last reply could not be read. Reply with one JSON object and nothing else, for example {\"search\": [{\"query\": \"attention\"}]}" }
             onStep(round == 0 ? "Asking \(by) what to search for" : "\(by) is reading the results")
             let reply = try await complete(system, prompt)
             guard let turn = try? JSONExtract.decode(Turn.self, from: reply), turn.answer != nil || !(turn.search ?? []).isEmpty else {
+                // Small local models often reply in a tool-call format of their own, so say once what is wanted.
+                if !reminded, round < maxRounds { reminded = true; continue }
                 answer = reply
                 warnings.append("The AI did not reply in the expected format, so its text is shown as it came.")
                 break

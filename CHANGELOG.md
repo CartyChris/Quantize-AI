@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+Search a model's weights.
+
+- **Weight Lab > Search.** One box over tensor names, numbers in the weights, the vocabulary, neurons linked to a topic, and neurons that fire on a sentence.
+- **Ask my AI.** An AI of your choice turns a question into searches and answers by citing results. It is sent tensor names, token strings and scores, never weights, and citations of results that don't exist are removed.
+- Also `qai search <model> <query>`.
+- **Limits.** Weights hold statistical associations, not records, so topic searches are often weak and are labelled so. No activation search for GGUF files, and no neuron search for mixture-of-experts models.
+
 ## 1.5.2
 
 Two chat fixes. Nothing about your models or settings changes.
