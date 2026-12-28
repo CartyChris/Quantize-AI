@@ -198,6 +198,9 @@ extension Server {
             "note": l.note, "lastOutput": l.lastOutput, "sparse": l.sparse, "programGoal": l.programGoal, "programRounds": l.programRounds,
             "programLog": l.programLog, "program": l.program, "question": l.question, "asking": l.asking, "askNote": l.askNote,
             "answers": l.answers, "labAI": l.labAI, "aiTitle": l.ai?.config.kind.title,
+            "searchMode": l.searchMode, "searchQuery": l.searchQuery, "searchKind": l.searchKind, "searchWithAI": l.searchWithAI,
+            "searchKinds": SearchKind.allCases.map { ["id": $0.rawValue, "title": $0.title] }, "searchPrivacy": WeightSearch.privacy,
+            "searching": l.searching, "searchNote": l.searchNote, "searchError": l.searchError, "searchResult": l.searchResult, "searchAnswer": l.searchAnswer,
         ])
         d["model"] = source(l.model, tensors: true)
         d["sparsifySupported"] = l.model.map { $0.format != .gguf && ArchLab.supported.contains($0.architecture) }

@@ -98,7 +98,8 @@ extension Server {
         case "lab":
             let l = app.lab
             return ["metric": property(l, \.metric), "outputName": property(l, \.outputName), "programGoal": property(l, \.programGoal),
-                    "programRounds": property(l, \.programRounds), "question": property(l, \.question), "answers": property(l, \.answers), "labAI": property(l, \.labAI)]
+                    "programRounds": property(l, \.programRounds), "question": property(l, \.question), "answers": property(l, \.answers), "labAI": property(l, \.labAI),
+                    "searchMode": property(l, \.searchMode), "searchQuery": property(l, \.searchQuery), "searchKind": property(l, \.searchKind), "searchWithAI": property(l, \.searchWithAI)]
         case "train":
             let t = app.train
             return [
@@ -285,6 +286,8 @@ extension Server {
         case "lab.apply": l.apply()
         case "lab.ask": l.ask(p.opt("text"))
         case "lab.stopAsking": l.stopAsking()
+        case "lab.search": l.search()
+        case "lab.stopSearch": l.stopSearch()
         case "lab.programWeights": l.programWeights(goal: p.opt("goal"))
         case "lab.cancel": l.cancel()
         case "lab.sparsify": l.sparsify(experts: try p.int("experts"), active: try p.int("active"), recover: try p.int("recover"))

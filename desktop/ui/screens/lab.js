@@ -1,7 +1,7 @@
 // The web twin of LabView.swift.
 import { h } from '../lib.js';
 import { icon } from '../icons.js';
-import { card, chip, button, metricTile } from '../components.js';
+import { card, chip, button, metricTile, segmented, toggle, markdown, sectionTitle } from '../components.js';
 import * as k from '../studio-kit.js';
 
 export const title = 'Weight Lab';
@@ -22,7 +22,11 @@ export function render(state, api, ui) {
       'See every tensor as a 3D tower, inspect the weights themselves, then edit them: rescale, prune, add or remove blocks, change metadata — by hand or by asking your AI.',
       lab.error, (url) => api.call('lab.open', { url }));
   }
-  return h('div.lab', { 'data-key': 'lab' }, mapPane(state, api, ui, lab), h('div.lab-side', inspector(state, api, ui, lab)));
+  const mode = lab.searchMode ? 'search' : 'map';
+  return h('div.lab', { 'data-key': 'lab' },
+    h('div.lab-left', h('div.lab-modes', segmented([['map', 'Map'], ['search', 'Search']], mode, (v) => k.setter(state, api, ui)('lab.searchMode', v === 'search'))),
+      h('div.lab-body', { 'data-key': mode }, lab.searchMode ? searchPane(state, api, ui, lab) : mapPane(state, api, ui, lab))),
+    h('div.lab-side', inspector(state, api, ui, lab)));
 }
 
 export function picker(state, api, symbol, heading, message, error, onPick) {
@@ -322,6 +326,35 @@ function tensorCard(api, lab, t) {
       metricTile('Spread', num(s.std, (v) => v.toFixed(4))), metricTile('Typical size', num(s.absmean, (v) => v.toFixed(4))),
       metricTile('Largest', num(s.absmax, (v) => v.toFixed(3))), metricTile('Zeros', num(s.sparsity, (v) => (v * 100).toFixed(1) + '%'))),
     lab.grid && lab.gridFor === t.name ? heatmap(lab.grid) : lab.gridLoading ? h('div.row', k.spinning(), k.note('Sampling weights…', 'tiny')) : null));
+}
+
+// WeightSearchPane in LabView.swift.
+const EXAMPLES = ['Paris France capital', 'cooking food recipes', 'attention layer:2', 'max>5', 'zeros>1%', 'value:0.25'];
+
+function searchPane(state, api, ui, lab) {
+  const set = k.setter(state, api, ui), query = lab.searchQuery || '', withAI = !!lab.searchWithAI, a = lab.searchAnswer, r = lab.searchResult;
+  const run = (q) => { if (q !== undefined) set('lab.searchQuery', q); api.call('lab.search'); };
+  const row = (x, showID) => h('button.row-card.hit', { class: x.tensor && x.tensor === lab.selected && 'on', onclick: () => x.tensor && api.call('lab.select', { name: x.tensor }) },
+    h('div.row.spread', { style: { 'flex-wrap': 'nowrap' } }, h('b.mono.ellipsis', (showID ? `[${x.id}] ` : '') + x.title),
+      h('span.row', x.weak && h('span.warn-text.small', 'weak'), x.kind !== 'number' && h('span.secondary.small', String(Number(x.score.toPrecision(3)))))),
+    h('div.secondary.small', [x.snippet, x.detail].filter(Boolean).join(' · ')));
+  return h('div.search-scroll', h('div.search-col',
+    h('div.search-box', icon('magnifyingglass', 17),
+      h('input', { value: query, placeholder: withAI ? 'Ask anything about this model' : 'Search these weights', 'aria-label': 'Search these weights',
+        oninput: (e) => set('lab.searchQuery', e.target.value), onkeydown: (e) => { if (e.key === 'Enter') run(); } }),
+      lab.searching ? button('Stop', { onclick: () => api.call('lab.stopSearch') }) : button('Search', { tint: 'accent', disabled: !query.trim(), onclick: () => run() })),
+    h('div.row', { class: withAI && 'dim', style: { gap: '6px' } }, (lab.searchKinds || []).map((x) => h('button.plain', { disabled: withAI, 'aria-pressed': String(x.id === lab.searchKind), onclick: () => set('lab.searchKind', x.id) }, chip(x.title, null, 'accent', x.id === lab.searchKind)))),
+    h('div.row', toggle('Ask my AI', withAI, (v) => set('lab.searchWithAI', v), { sw: true, disabled: lab.searching }), withAI && aiPicker(state, api, ui, lab)),
+    withAI && k.note(lab.searchPrivacy, 'tiny'),
+    lab.searching && h('div.row', k.spinning(), h('span.note.tiny', lab.searchNote)),
+    lab.searchError && k.warning(lab.searchError, 12),
+    a ? [card(null, h('div.stack', markdown(a.answer, api), (a.warnings || []).map((w) => k.warning(w, 11)), k.note(`Answered by ${a.by} · searched: ${a.searches.join(', ')}`, 'tiny'))),
+      a.cited.length ? sectionTitle('Cited results') : null, a.cited.map((x) => row(x, true))]
+      : r ? [r.notes.map((n) => h('b', { style: { 'font-size': '12.5px' } }, n)),
+        r.sections.map((s) => [h('div.row', sectionTitle(s.title), s.weak && chip('Weak', 'exclamationmark', 'orange')), s.note && k.note(s.note, 'tiny'), s.hits.map((x) => row(x)),
+          s.total > s.hits.length && k.note(`Showing ${s.hits.length} of ${s.total.toLocaleString()}.`, 'tiny')])]
+        : !lab.searching && !lab.searchError && [k.note('Find tensors, numbers, words and neurons. A match is a statistical association in the weights, not a stored fact.'),
+          h('div.row', EXAMPLES.map((e) => button(e, { onclick: () => run(e) })))]));
 }
 
 function aiPicker(state, api, ui, lab) {

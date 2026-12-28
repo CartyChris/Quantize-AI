@@ -69,6 +69,12 @@ async function main() {
   await ok('set', { path: 'app.activeProvider', value: 'openAICompatible' });
   await until('the provider title', () => state.app.activeKindTitle && state.app.activeKindSymbol);
 
+  await ok('set', { path: 'lab.searchKind', value: 'tokens' });
+  await ok('set', { path: 'lab.searchQuery', value: 'Paris' });
+  await until('the search settings', () => state.lab.searchKind === 'tokens' && state.lab.searchQuery === 'Paris' && state.lab.searchKinds.length === 6 && /never weights/.test(state.lab.searchPrivacy));
+  await ok('lab.search', {});                                     // no model open: must do nothing, not fail
+  await ok('lab.stopSearch', {});
+
   const model = process.env.QAI_SMOKE_GGUF || tinyGGUF(path.join(home, 'tiny.gguf'));
   await ok('quantize.attach', { url: model });
   await until('the attached model', () => state.quantize.source && state.quantize.ladder.length > 0 && !state.quantize.isInspecting);
