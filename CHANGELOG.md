@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2
+
+Two chat fixes. Nothing about your models or settings changes.
+
+- **Fixed: long chats stopped answering.** Once a chat outgrew the model's context window, every new message failed with "HTTP 400". With window sliding on, the oldest turns are now left out and the message is sent again.
+- **Fixed: words shown after Stop could be lost.** A few words arriving as you pressed Stop could appear on screen without being saved.
+
 ## 1.5.1
 
 Faster, and fixes a chat bug. Nothing about your models or settings changes.
