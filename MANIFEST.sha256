@@ -1,8 +1,8 @@
 37c5ef89487e87f53739f882fe649779b9fd86d9e1a8a5692e907f07d5ac2f78  ./.gitignore
-07d2ac9ca09c2fdf6c88c66d5e831ca5ee3c7e17536b9d0c96b110ac64a74743  ./AUDIT.md
-b20a1dbb05a1d4b06455596066c7071abd35970fdf963a996a156e633e62f053  ./CHANGELOG.md
+e203477c4f9abae5d2c48b58068ae999ae013cf409bb74b4112f8013b88bae63  ./AUDIT.md
+a651ab2604d27d835d2d43e898e562188ec2205da17bafe8acc82f8df1ba789b  ./CHANGELOG.md
 879af850c2efd134ef81ceb2690eb0ff0c557b088896a3e1dc0ec72541c12daa  ./Package.swift
-e16f9a1931f6986b0042635520d7a75b0c4311f6e11a2dfc22a3c1efeaaa9bcd  ./README.md
+73f0f29644bd64f6356f5d38c7162a1cbb2c0ec6e2b7dc5e9ce9a25a687fac95  ./README.md
 558619ddf5c480fb3a5530f84cc54c2eff27a7903a782f6b71c0cb7606d95def  ./Resources/ACKNOWLEDGEMENTS.md
 bd86da327ac993eef601c209bd70a41c073a4cff267b5ad9710d63f718011786  ./Resources/Scenes.metal
 d7026bca41297e36b960d8afd6c66340763d4ac41c8490d7a55ecffade1dabb2  ./Resources/calibration.txt
@@ -141,7 +141,7 @@ d91b46fb0a2200e2ef3f7c1f0559f9fc8151158c1faf11d8974e5ea9d4c3ce1d  ./Resources/qa
 9ac0e8f294250c080f359bcc9fa4a7016b26e4b9fec32e53d4181639af253cd9  ./Resources/qai_lab.py
 cf2554017b4269170b863afbb4ec9809b87e5a879e8a79059f98bfbc0f921d96  ./Resources/qai_mlx.py
 ccea2a160de0f0a03796fdbc77445bb2e62eb588fbad10ec3df3cb2d45b07803  ./Resources/qai_prefs.py
-f7b5d50be7870ffc87224ee2df852594a5014bb57c1c3b3140ea882c515f2d71  ./Resources/qai_search.py
+b2c83ea450ff1667aa5e8d2d45b3017dd2e1b36fb2576271d13bdd6599a312dd  ./Resources/qai_search.py
 8569a33b57b4eb32c80f850b089dc59c34f7764ea554f2ca5768e2dca08f6c22  ./Resources/qai_train.py
 39e4e24593743bb4c8e9277ddb87cbb7dba09655dbd13bcae71ba749a17e66f1  ./Resources/qai_wsp.py
 de7150d2325709ad48c661fd8b0e670ed9296b76e7c7ca7138538be8a1ebed80  ./Sources/QuantizeAI/App.swift
@@ -152,7 +152,7 @@ e32bb41c75a14a824fb77d8d2bf62aa8ba8c53a834f8e31ab43d72c6f684b218  ./Sources/Quan
 a588caf5d30c8b5cb750b0dffecbd71fa4001f3c362a5762be4e9f7230283bb1  ./Sources/QuantizeAI/QuantizeView.swift
 bfb1e40aa1223efcba79ba1760bba840e24dc70465173a0b535cb1af20e1e5f8  ./Sources/QuantizeAI/SceneView.swift
 98bbe42fba6d88759fb3f6f535b5eac6697edd423baf2aad5bbdfa85751b39ec  ./Sources/QuantizeAI/SettingsView.swift
-4b8cc1831e62dfa76637ab219e695eb4467449e095f312ca2c059abacfc47908  ./Sources/QuantizeAI/Stores.swift
+06b91f606ee398751aff503dbee83f1e36427b4c049b8d26bea7ac82f0109c20  ./Sources/QuantizeAI/Stores.swift
 6ed748becb93da41f0f69bd378f7a5756a64a02e6b1b60ccd0113754b6200b9a  ./Sources/QuantizeAI/Studio.swift
 157e9ebd7664eff84ecb7c129a3f6c07b3f4bfd92f818d73967bc692c9103148  ./Sources/QuantizeAI/StudioStores.swift
 7941d1a16331ef882f080ea50c1eadaf23b4f830f17150cb57802889f1d76571  ./Sources/QuantizeAI/Theme.swift
@@ -168,7 +168,7 @@ a13f98f71026754a648ac4a635c20335d4ff78a80c0da53a11725b0ca725692d  ./Sources/Quan
 2622079a88b4b90cdac1e1b60cbbd354ea90ca30f0b8ebd70b3b16a1a21c6e57  ./Sources/QuantizeCore/Models.swift
 5a8d8da7458eba28f351305bd6052de7702058763d8f2b625d7f65756391ce37  ./Sources/QuantizeCore/NvidiaKit.swift
 7d96663acc19e045c2d8a17a19b154699349837c4f5731c9c312196bb61d4d18  ./Sources/QuantizeCore/Pipeline.swift
-0667560a0797773ce83e17be74874c12c7a9ff30ea44fa56577f1b3c1c451897  ./Sources/QuantizeCore/Runtime.swift
+0f5d0592622a4cabfbcd30f5fed8adbd33b0ba2465362bac6b18c9219dceb771  ./Sources/QuantizeCore/Runtime.swift
 817ac16e9954ee6dc2d5f11fde4513bc6bb362e5c49a13c3b6b8210aacc95814  ./Sources/QuantizeCore/Scenes.swift
 801602d89c95dd196feb184e5ba84c5822b58dd3a6b703a32421d7225dab6558  ./Sources/QuantizeCore/Tracing.swift
 96bd52a740ed62675f691d7e3d53006f7bb10bc7a7ea7c5e509408d83dfc92b7  ./Sources/QuantizeCore/Train.swift
@@ -185,6 +185,7 @@ b021510dc28ad4e464b5a818e7f23d0e134c0bfca525730742ce671d7ddf624e  ./docs/evidenc
 254e122aff75ce2df19876b2d421615f11d345716f057bb7a39ebffef169ddea  ./docs/evidence/code-gym-run3-mbpp.log
 ea0b1291de96bf7b3b3858aba744dde0ad91db88f37d671d8918c8ea941d52c5  ./docs/evidence/code-gym-run4-lr1e-5-partial-credit.log
 2c36d99aac7398dafbdf0bd485ffbafd5067de8fa71c22b198ddb7f83c39fde1  ./docs/evidence/exam-behaviour-voting-6.log
+0828f0980624ffb45679260217dc3e825f4627ee61d1fec888a70ec172272270  ./docs/evidence/fixes-1.6.1.log
 e134586206c2ab4b6f3d6e487a0d8d156beccdd4f2b971cfc0919b8a6b8e05f2  ./docs/evidence/search-1.6.0.log
 a06956d729b334974d90960e8ce0b24d851c7983a870c0229f14f128e8241a9b  ./docs/evidence/selftest.log
 f714daa1313c895b914f5f899ae5d48a8a4f7e4afe8bd340f4454657d3bccbdd  ./docs/evidence/teacher-written-exam.json
@@ -192,7 +193,7 @@ f53831096fda84d7dac6f72be85a7b4533cbe549119123d43d7d32f3b6e8054b  ./docs/evidenc
 bbb2a94f692402350d162413ec2e1a15aca6e2859b71fdf1e128a8c4f2fe6f01  ./docs/evidence/weight-program-run2-strength-sweep.log
 7eb376d3dedaf0cfdf84355d35b2417457b1383cae000fa9a9edc0427a017241  ./docs/evidence/weight-program-run3-codex.log
 ec2a7601c6c92b704338f650c7948552298a3712d97df535115659c37c16245c  ./docs/evidence/weight-program-run4-claude.log
-ade16bb595f003c36a29c4f9e714ed528c0eb2020c9aaae628ccd30345b29975  ./scripts/build_app.sh
+2fe8e6d7d8bc4bc96a81b3a1a71980e9cb880654c62cd59b8710980fc4cb38e7  ./scripts/build_app.sh
 ddb4a42e102ec459751fdcf072e65376e86d6988f199826483479da311bf347f  ./scripts/build_engines.sh
 7e939c1c7f189b45285475152b8d2c397a68182ba275fd146de5a8cf47967ae9  ./scripts/make_icon.swift
 b201b1ac4bb9c694b8618b46a65353db14d31aa309d08c02141372374f6e79c7  ./scripts/shot.swift

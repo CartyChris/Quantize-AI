@@ -870,7 +870,7 @@ final class ChatStore {
     func delete(_ c: Conversation) {
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(c.id).json"))
         if c.id == conversationID { messages = []; conversationID = UUID() }
-        loadHistory()
+        history.removeAll { $0.id == c.id }
     }
 
     // MARK: Attachments

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1
+
+Three small fixes. Nothing is added or removed, and nothing about your models or settings changes.
+
+- **A crashed model server no longer keeps a processor core busy.** Once the server's log closed, the app kept re-reading it: 2.96 CPU-seconds in 3 idle seconds before, 0.01 after.
+- **Weight search** averages each large matrix once per search instead of several times. A word search on SmolLM2-135M went from about 0.47 s to 0.38 s, with the same results.
+- **Deleting a chat** no longer re-reads every saved chat (checked for correctness, not timed).
+
 ## 1.6.0
 
 Search a model's weights.

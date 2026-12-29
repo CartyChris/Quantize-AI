@@ -111,7 +111,8 @@ public final class ModelServer: @unchecked Sendable {
         p.standardInput = FileHandle.nullDevice
         pipe.fileHandleForReading.readabilityHandler = { [weak self] fh in
             let d = fh.availableData
-            guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
+            if d.isEmpty { fh.readabilityHandler = nil; return }   // end of file: leaving it set spins a core
+            guard let s = String(data: d, encoding: .utf8) else { return }
             for line in s.split(whereSeparator: \.isNewline) {
                 let l = String(line)
                 self?.lock.lock()

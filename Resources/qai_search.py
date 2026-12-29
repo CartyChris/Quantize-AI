@@ -434,10 +434,13 @@ def matrix_chunks(m, name):
 
 
 def mean_row(m, name):
-    total, n = 0, 0
-    for _, w in matrix_chunks(m, name):
-        total, n = total + w.sum(axis=0, dtype=np.float64), n + len(w)
-    return (total / n).astype(np.float32)
+    have = m.__dict__.setdefault("_means", {})   # a whole pass over the matrix, and one search asks several times
+    if name not in have:
+        total, n = 0, 0
+        for _, w in matrix_chunks(m, name):
+            total, n = total + w.sum(axis=0, dtype=np.float64), n + len(w)
+        have[name] = (total / n).astype(np.float32)
+    return have[name]
 
 
 def unit(x, axis=0):

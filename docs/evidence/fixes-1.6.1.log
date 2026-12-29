@@ -1,0 +1,21 @@
+Quantize AI 1.6.1 checks (Apple silicon Mac, release build)
+
+Chat test program (stand-in model server), three runs: 19 PASS, 0 FAIL each time.
+  Includes "deleted chat stays deleted" and "history in memory = history on disk".
+
+A server that closes its log but keeps running, CPU used by the app over 3 idle seconds:
+  1.6.0 code   2.96 s   FAIL
+  1.6.1 code   0.01 s   PASS
+
+qai selftest: 24 PASS, 0 FAIL.
+
+Weight search, word query on SmolLM2-135M-Instruct, warm runs:
+  1.6.0   0.47 s, 0.47 s
+  1.6.1   0.37 s, 0.40 s   same results
+  A longer phrase query showed no clear change (3.7 to 4.0 s either way).
+
+Tried and NOT shipped: redrawing long replies less often while they stream. No measurable gain.
+  reply of      5000 tokens                10000 tokens
+  1.6.0         cpu 14.4 s, freeze 268 ms  cpu 32.8 s, freeze 800 ms
+  with change   cpu 14.7 s, freeze 280 ms  cpu 33.7 s, freeze 889 ms
+  Long replies still stutter. That is a known open problem.
