@@ -1,30 +1,15 @@
 name: lab
-on:
-  push:
-    branches: ['lab/quantize-*']
-permissions:
-  contents: read
+on: { push: { branches: ['lab/quantize-*'] } }
+permissions: { contents: read }
 jobs:
   mac:
+    strategy: { matrix: { part: [cli, app] } }
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Engines from the published app
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          gh release download v1.6.1 -p '*.dmg' -O /tmp/q.dmg
-          M=$(hdiutil attach /tmp/q.dmg -nobrowse -readonly | awk -F'\t' '/Volumes/{print $3}'); mkdir -p Resources/bin
-          cp "$M/Quantize AI.app/Contents/Resources/bin/"* Resources/bin/; hdiutil detach "$M"; ls -la Resources/bin; Resources/bin/llama-quantize --version 2>&1 | head -3
-          curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/unslothai/llama.cpp/commits/ce8c04021 | grep -m1 '"sha"' || true
-      - run: python3 -m venv ~/venv && ~/venv/bin/pip install -q mlx-lm numpy huggingface_hub && ~/venv/bin/pip list 2>/dev/null | grep -i -E "mlx|transformers|numpy"
-      - run: lab/run.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots
-          path: |
-            shots
-            work/**/*.md
-            work/**/*.json
-          retention-days: 3
+      - run: |
+          curl -fsSL -o /tmp/l.tgz https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz
+          mkdir -p /tmp/l Resources/bin && tar -xzf /tmp/l.tgz -C /tmp/l --strip-components=1 && cp -a /tmp/l/llama-{quantize,server,imatrix,perplexity} /tmp/l/*.dylib Resources/bin/; ls Resources/bin | head -40
+      - run: python3 -m venv ~/venv && ~/venv/bin/pip install -q mlx-lm numpy huggingface_hub
+      - run: lab/run.sh ${{ matrix.part }}

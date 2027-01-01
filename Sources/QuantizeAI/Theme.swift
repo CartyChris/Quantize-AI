@@ -165,6 +165,44 @@ struct EmptyPane<Actions: View>: View {
 
 // MARK: - Small components
 
+/// Places views side by side and starts a new line when the next one doesn't fit. In a narrow window a plain row squeezed its labels to one letter per line.
+struct Wrap: Layout {
+    var spacing: CGFloat = 18
+    var line: CGFloat = 10
+
+    private func rows(_ width: CGFloat, _ views: Subviews) -> [[(Int, CGSize)]] {
+        var out: [[(Int, CGSize)]] = [[]], x: CGFloat = 0
+        for i in views.indices {
+            let s = views[i].sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { out.append([]); x = 0 }
+            out[out.count - 1].append((i, s))
+            x += s.width + spacing
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let r = rows(width, subviews)
+        let widest = r.map { row in row.reduce(CGFloat(0)) { $0 + $1.1.width } + spacing * CGFloat(max(0, row.count - 1)) }.max() ?? 0
+        let tall = r.reduce(CGFloat(0)) { $0 + ($1.map(\.1.height).max() ?? 0) } + line * CGFloat(max(0, r.count - 1))
+        return CGSize(width: width.isFinite ? min(width, widest) : widest, height: tall)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(bounds.width, subviews) {
+            let h = row.map(\.1.height).max() ?? 0
+            var x = bounds.minX
+            for (i, s) in row {
+                subviews[i].place(at: CGPoint(x: x, y: y + (h - s.height) / 2), proposal: ProposedViewSize(s))
+                x += s.width + spacing
+            }
+            y += h + line
+        }
+    }
+}
+
 struct Chip: View {
     let text: String
     var symbol: String? = nil

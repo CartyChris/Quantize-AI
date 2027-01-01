@@ -196,14 +196,16 @@ struct UnfinishedBanner: View {
 
 struct SessionView: View {
     @Environment(AppModel.self) private var app
+    @State private var wide = true   // the two cards need about 860 points side by side; below that the right one was cut off
 
     var body: some View {
         let q = app.quantize
         ScrollView {
             VStack(spacing: 16) {
                 if let m = q.source { ModelHeaderCard(model: m) }
-                HStack(alignment: .top, spacing: 16) {
-                    TargetCard().frame(width: 392)
+                let row = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 16))
+                row {
+                    TargetCard().frame(width: wide ? 392 : nil)
                     PlanCard()
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -220,6 +222,7 @@ struct SessionView: View {
             .frame(maxWidth: 1040)
             .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 860 } action: { wide = $0 }
         .overlay(alignment: .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(maxWidth: 1040) }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: q.report?.recommended)
     }

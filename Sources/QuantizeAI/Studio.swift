@@ -492,9 +492,9 @@ struct DiscoverView: View {
                     .padding(.horizontal, 16).padding(.bottom, 16)
                 }
             }
-            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.pane)
-            detail(d).frame(minWidth: 340, idealWidth: 400, maxWidth: 520, maxHeight: .infinity).background(d.selected == nil ? .clear : Theme.pane)
+            detail(d).frame(minWidth: 310, idealWidth: 400, maxWidth: 520, maxHeight: .infinity).background(d.selected == nil ? .clear : Theme.pane)
         }
         .navigationTitle("Discover")
         .navigationSubtitle("Open models on Hugging Face")

@@ -16,7 +16,9 @@ if [[ "${THUMBS:-}" == 1 || ! -d Resources/scenes ]]; then
 fi
 
 echo "▸ Compiling (release)…"
-swift build -c release --product QuantizeAI 2>&1 | grep -E "error|Compiling|Build complete" | tail -3
+mkdir -p .build; LOG="$ROOT/.build/app-build.log"
+swift build -c release --product QuantizeAI > "$LOG" 2>&1 || { grep -E "error" "$LOG" | head -20; echo "  the build failed; the whole log is in $LOG"; exit 1; }
+tail -1 "$LOG"
 BIN="$(swift build -c release --show-bin-path)/QuantizeAI"
 
 echo "▸ Assembling bundle…"
