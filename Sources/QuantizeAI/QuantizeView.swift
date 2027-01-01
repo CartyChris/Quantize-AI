@@ -203,6 +203,7 @@ struct SessionView: View {
     var body: some View {
         let q = app.quantize
         let width = min(1040, pane, own)
+        let spills = own > pane   // the options column can make this view wider than what shows; keep to the part that does
         let wide = width >= 860   // the two cards need about that much side by side; below it the right one was cut off
         ScrollView {
             VStack(spacing: 16) {
@@ -224,10 +225,10 @@ struct SessionView: View {
             .padding(.top, 18)
             .padding(.bottom, 96)
             .frame(width: width)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: spills ? .leading : .center)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { own = $0 }
-        .overlay(alignment: .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(width: width) }
+        .overlay(alignment: spills ? .bottomLeading : .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(width: width) }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: q.report?.recommended)
     }
 }
