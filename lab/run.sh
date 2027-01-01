@@ -8,6 +8,8 @@ sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu; xcodebuild -version; swif
 [ -f models/Smol-f16.gguf ] || curl -fsSL -o models/Smol-f16.gguf https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-f16.gguf
 ls -la models
 t build-qai swift build -c release --product qai 2>&1 | grep -E "error|warning: unused|Compiling|Build|SAY" | tail -15
+swift build -c release --product QuantizeAI 2>&1 | grep -E 'error:|Build of' | sort -u | head -20
+[ -x .build/release/QuantizeAI ] && [ -x .build/release/qai ] || exit 1
 Q=$(swift build -c release --show-bin-path)/qai; export QAI_RESOURCES=$R/Resources
 $Q selftest | tail -40
 ls models/hf/config.json 2>/dev/null || ~/venv/bin/python -c "

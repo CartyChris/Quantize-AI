@@ -348,10 +348,12 @@ public final class Pipeline: @unchecked Sendable {
                 }
 
                 // AI judge (with one optional protective retry).
+                var judgedBy = metrics.reused == true ? old?.judge : nil
                 if let ai, options.aiJudge, !metrics.isReference, !(metrics.reused == true && old?.judge == ai.name), metrics.top1 != nil || !metrics.probes.isEmpty {
                     emit(.stepProgress(step.label, 0.96, "\(ai.config.kind.title) is reviewing this step"))
                     if let j = await judge(ai: ai, step: step, metrics: metrics, reference: reference, history: history, canRetry: true) {
                         metrics.aiScore = j.score; metrics.aiVerdict = j.verdict; metrics.aiSummary = j.summary
+                        judgedBy = ai.name
                         if j.verdict == "retry", let r = j.retry {
                             var revised = step
                             AIPlanner.apply(r, to: &revised)
@@ -374,7 +376,7 @@ public final class Pipeline: @unchecked Sendable {
                 }
 
                 update(step.label) { $0.step = step; $0.state = .done; $0.metrics = metrics }
-                remember(step, metrics, keys, judge: metrics.aiVerdict != nil ? (metrics.reused == true && old?.judge == ai?.name ? old?.judge : ai?.name) : nil)
+                remember(step, metrics, keys, judge: judgedBy)
                 emit(.stepMetrics(step.label, metrics))
                 emit(.stepState(step.label, .done, note: nil))
                 history.append((step.label, metrics))

@@ -47,7 +47,12 @@ public struct GGUFFile {
 
     /// How many bytes the file is short of what its own directory promises. 0 for a whole file.
     public func missingBytes(fileSize: Int64) -> Int64 {
-        let end = tensors.map { t in dataStart + t.offset + UInt64(Double(t.elements) * (GGUFFile.tensorTypeBits[t.type] ?? 0) / 8) }.max() ?? 0
+        var end: UInt64 = 0
+        for t in tensors {
+            let bits: Double = GGUFFile.tensorTypeBits[t.type] ?? 0
+            let bytes = UInt64(Double(t.elements) * bits / 8)
+            end = max(end, dataStart + t.offset + bytes)
+        }
         return max(0, Int64(clamping: end) - fileSize)
     }
 

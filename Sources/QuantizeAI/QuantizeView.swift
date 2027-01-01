@@ -523,7 +523,7 @@ struct ActionBar: View {
                             Text("·")
                         }
                         if let s = q.startedAt { TimelineView(.periodic(from: s, by: 1)) { ctx in
-                            Text("Step \(min(q.enabledCount, q.rows.values.filter { $0.state != .pending && $0.state != .running }.count + 1)) of \(q.enabledCount) · \(Fmt.duration(ctx.date.timeIntervalSince(s)))" + (q.remaining(at: ctx.date).map { " · about \(Fmt.roughly($0)) left" } ?? "")).monospacedDigit()
+                            Text(q.clock(since: s, at: ctx.date)).monospacedDigit()
                         } }
                     }
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
@@ -542,7 +542,7 @@ struct ActionBar: View {
                         .buttonStyle(SoftButtonStyle()).help("Make every step again, including the finished ones").disabled(q.enabledCount == 0 || q.isPlanning || !engineReady(q))
                 }
                 Button { q.start() } label: {
-                    Label(!q.failedSteps.isEmpty && q.reuse ? (q.report == nil ? "Continue" : "Retry \(q.failedSteps.count) Failed") : q.hasResults ? "Run Again" : "Quantize \(q.enabledCount) Step\(q.enabledCount == 1 ? "" : "s")", systemImage: "play.fill")
+                    Label(q.startTitle, systemImage: "play.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(q.enabledCount == 0 || q.isPlanning || !engineReady(q))
@@ -564,8 +564,8 @@ struct ActionBar: View {
             if !engineReady(q) {
                 Label("This model needs the MLX runtime", systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fit(.tight))
                 SettingsLink { Text("Install it in Settings → Engines").font(.system(size: 11.5)) }.buttonStyle(.link)
-            } else if let d = q.finishedAt, let s = q.startedAt, q.hasResults {
-                Text("\(q.report == nil ? q.phase : "Finished") \(q.report == nil ? "after" : "in") \(Fmt.duration(d.timeIntervalSince(s)))\(q.keptCount > 0 ? " · \(q.keptCount) kept from the last run" : "")").font(.system(size: 13, weight: .semibold))
+            } else if q.finishedAt != nil, q.startedAt != nil, q.hasResults {
+                Text(q.finishedLine).font(.system(size: 13, weight: .semibold))
                 Text("Saved to \(app.outputRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))").font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             } else {
                 Text("\(q.enabledCount) step\(q.enabledCount == 1 ? "" : "s") · about \(Fmt.bytes(total)) on disk").font(.system(size: 13, weight: .semibold))
