@@ -94,3 +94,8 @@ window 1000x640: finished in 44.6 s, Q8_0 kept, Q4_K_M and the report made
 window 1240x760: finished in 42.7 s, Q8_0 kept, Q4_K_M and the report made
 window 1100x700: Q8_0 kept, Q4_K_M made, still on its last check when the picture was taken
 Q5_K_M was written but not yet measured when the app was killed, so it was made again.
+
+After the review of the pull request
+qai selftest: 53 PASS, 0 FAIL
+MLX step killed with SIGKILL while being measured: the next run logs "the last run had finished writing this step, so only the measuring is left" and does not quantize 8bit again
+Fine-tune killed after iteration 20 of 80, then a newer, unrelated dataset added: --continue used the run's own dataset (sums) and reached 80; asked for another model, it says there is no unfinished run of this model

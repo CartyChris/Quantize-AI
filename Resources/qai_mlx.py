@@ -7,6 +7,7 @@ Every machine-readable line on stdout starts with "QAI " followed by one JSON ob
 """
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -72,6 +73,11 @@ def cmd_quantize(a):
     emit("progress", fraction=0.22, note="Writing quantized weights")
     save(a.dst, a.src, model, tokenizer, config)
     total = sum(f.stat().st_size for f in Path(a.dst).rglob("*") if f.is_file())
+    if a.done_note:  # the files are complete from here on: a stop while measuring must not cost them
+        note = Path(a.done_note)
+        tmp = note.with_name(note.name + ".tmp")
+        tmp.write_text(json.dumps({"key": a.done_key, "bpw": bpw}))
+        os.replace(tmp, note)
     emit("done", bpw=bpw, bytes=total)
 
     if a.calib and a.ref_in:
@@ -173,6 +179,8 @@ def main():
     q.add_argument("--spec", required=True)
     q.add_argument("--calib", help="with --ref-in: also measure the result, in this process")
     q.add_argument("--ref-in")
+    q.add_argument("--done-note", help="file written once the quantized folder is complete")
+    q.add_argument("--done-key", default="", help="what --done-note says the folder is for")
     q.add_argument("--seqs", type=int, default=6)
     q.add_argument("--seq-len", type=int, default=128)
     q.set_defaults(fn=cmd_quantize)

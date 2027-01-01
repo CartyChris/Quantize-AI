@@ -7,7 +7,7 @@ public enum SelfChecks {
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("qai-selfcheck-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: dir) }
-        return cache(dir) + files(dir) + words() + tips() + training(dir) + awake()
+        return cache(dir) + files(dir) + promotion(dir) + words() + tips() + training(dir) + awake()
     }
 
     private static func cache(_ dir: URL) -> [(String, Bool)] {
@@ -73,6 +73,26 @@ public enum SelfChecks {
             ("files: a missing Safetensors file is caught", folder("st1", short: 0, index: true)?.problem?.contains("model-00002") == true),
             ("files: a cut-short Safetensors file is caught", folder("st2", short: 9, index: false)?.problem?.contains("incomplete") == true),
             ("files: a whole Safetensors folder is clean", { let m = folder("st3", short: 0, index: false); return m != nil && m?.problem == nil }()),
+        ]
+    }
+
+    /// An MLX step that was stopped while it was being measured.
+    private static func promotion(_ dir: URL) -> [(String, Bool)] {
+        let dst = dir.appendingPathComponent("m-4bit"), partial = dir.appendingPathComponent("m-4bit.partial")
+        func write(config: Bool, note: String?) {
+            try? fm.removeItem(at: partial); try? fm.removeItem(at: dst); try? fm.removeItem(at: Pipeline.doneNote(partial))
+            try? fm.createDirectory(at: partial, withIntermediateDirectories: true)
+            if config { try? Data("{}".utf8).write(to: partial.appendingPathComponent("config.json")) }
+            if let note { try? Data(note.utf8).write(to: Pipeline.doneNote(partial)) }
+        }
+        let note = #"{"key": "abc", "bpw": 4.5}"#
+        write(config: true, note: nil); let unfinished = Pipeline.promote(partial, to: dst, key: "abc")
+        write(config: true, note: note); let other = Pipeline.promote(partial, to: dst, key: "xyz")
+        let same = Pipeline.promote(partial, to: dst, key: "abc")
+        return [
+            ("reuse: a half-written MLX step is not taken for a whole one", unfinished == nil),
+            ("reuse: a finished MLX step made for other settings is not used", other == nil),
+            ("reuse: an MLX step stopped while being measured is kept", same == 4.5 && fm.fileExists(atPath: dst.appendingPathComponent("config.json").path) && !fm.fileExists(atPath: Pipeline.doneNote(partial).path)),
         ]
     }
 

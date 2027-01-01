@@ -487,7 +487,7 @@ public final class Pipeline: @unchecked Sendable {
             m.bpw = try await quantizeGGUF(tools: tools!, step: step, dst: dst, imatrix: imatrix) ?? step.bpw
         } else {
             let check = qualityPossible ? refFile.map { (calibration, $0) } : nil
-            let r = try await quantizeMLX(python: mlx!, step: step, dst: dst, check: check)
+            let r = try await quantizeMLX(python: mlx!, step: step, dst: dst, check: check, key: keys.request)
             m.bpw = r.bpw ?? step.bpw; measured = r.quality
         }
         if prior == nil { m.quantSeconds = Date().timeIntervalSince(started) - (measured?.seconds ?? 0) }
@@ -635,15 +635,20 @@ public final class Pipeline: @unchecked Sendable {
     // MARK: MLX
 
     /// Writes one step and, when a reference is ready, measures it in the same process: starting Python and importing MLX a second time cost seconds per step.
-    private func quantizeMLX(python: MLXRuntime, step: LadderStep, dst: URL, check: (calibration: URL, reference: URL)?) async throws -> (bpw: Double?, quality: Quality?) {
+    private func quantizeMLX(python: MLXRuntime, step: LadderStep, dst: URL, check: (calibration: URL, reference: URL)?, key: String) async throws -> (bpw: Double?, quality: Quality?) {
         guard let script = Engines.mlxScript else { throw QAIError("The MLX sidecar script is missing from this copy of Quantize AI.") }
         let partial = dst.deletingLastPathComponent().appendingPathComponent(dst.lastPathComponent + ".partial", isDirectory: true)
-        try? fm.removeItem(at: partial)
+        let note = Pipeline.doneNote(partial)
+        if options.reuse, let bpw = Pipeline.promote(partial, to: dst, key: key) {
+            emit(.log("\(step.label): the last run had finished writing this step, so only the measuring is left."))
+            return (bpw, nil)
+        }
+        try? fm.removeItem(at: partial); try? fm.removeItem(at: note)
         var spec: [String: Any] = ["label": step.label, "bits": step.mlxBits ?? 4, "group_size": step.groupSize ?? 64]
         if let r = step.mlxRecipe { spec["recipe"] = r }
         if !step.overrides.isEmpty { spec["overrides"] = step.overrides.map { ["pattern": $0.pattern, "bits": Int($0.type) ?? 8] } }
         let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec), encoding: .utf8)!
-        var args = [script.path, "quantize", "--src", source.url.path, "--dst", partial.path, "--spec", specJSON]
+        var args = [script.path, "quantize", "--src", source.url.path, "--dst", partial.path, "--spec", specJSON, "--done-note", note.path, "--done-key", key]
         if let check { args += ["--calib", check.calibration.path, "--ref-in", check.reference.path, "--seqs", "\(options.evalChunks)", "--seq-len", "128"] }
         emit(.log("$ python qai_mlx.py quantize --src \(source.url.lastPathComponent) --spec \(specJSON)"))
         let label = step.label
@@ -678,12 +683,29 @@ public final class Pipeline: @unchecked Sendable {
             }
         }
         guard r.exitCode == 0, fm.fileExists(atPath: partial.appendingPathComponent("config.json").path) else {
-            try? fm.removeItem(at: partial)
+            if let bpw = Pipeline.promote(partial, to: dst, key: key) { return (bpw, nil) }   // it stopped while measuring; the files are fine
+            try? fm.removeItem(at: partial); try? fm.removeItem(at: note)
             throw QAIError(errBox.value ?? ("MLX quantization failed.\n" + r.stderr.split(separator: "\n").suffix(3).joined(separator: "\n")))
         }
         try? fm.removeItem(at: dst)
         try fm.moveItem(at: partial, to: dst)
+        try? fm.removeItem(at: note)
         return (bpwBox.value, qualityBox.value)
+    }
+
+    /// Written beside a step's unfinished folder once every file in it is complete.
+    static func doneNote(_ partial: URL) -> URL { partial.appendingPathExtension("json") }
+
+    /// Moves a folder that was written completely into place, when it is for this very request. Returns its bits per weight.
+    static func promote(_ partial: URL, to dst: URL, key: String) -> Double? {
+        let fm = FileManager.default, note = doneNote(partial)
+        guard let d = try? Data(contentsOf: note), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              o["key"] as? String == key, let bpw = o["bpw"] as? Double,
+              fm.fileExists(atPath: partial.appendingPathComponent("config.json").path) else { return nil }
+        try? fm.removeItem(at: dst)
+        guard (try? fm.moveItem(at: partial, to: dst)) != nil else { return nil }
+        try? fm.removeItem(at: note)
+        return bpw
     }
 
     // MARK: Quality measurement
