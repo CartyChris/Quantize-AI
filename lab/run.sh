@@ -41,4 +41,8 @@ shot narrow-attached 8 --appearance light $S --out $R/work/z
 shot done 110 --appearance light $S --out $R/work/b --start
 shot kept 14 --appearance dark $S --out $R/work/b --start
 head -c 200000000 models/Smol-f16.gguf > models/cut.gguf; shot cut 7 --appearance light --attach $R/models/cut.gguf --out $R/work/u
+( "$A" --scene none $S --out $R/work/c --start >/dev/null 2>&1 & p=$!; for i in {1..150}; do [ -f work/c/Smol/Smol-Q5_K_M.gguf ] && break; sleep 1; done; sleep 2; kill -9 $p ); say "app killed; files: $(ls work/c/Smol | tr '\n' ' ')"; pkill llama
+shot banner 6 --appearance light --section quantize --out $R/work/c
+shot resumed 60 --appearance light --resume --section quantize --out $R/work/other
+say "after resume: $(ls work/c/Smol | tr '\n' ' ') other: $(ls work/other 2>&1)"
 for f in shots/*.png; do n=$(basename $f .png); sips -Z 1300 -s format jpeg -s formatOptions 62 $f --out shots/$n.jpg >/dev/null 2>&1; echo "@@IMG $n"; base64 -i shots/$n.jpg | fold -w 4000; echo "@@END"; done
