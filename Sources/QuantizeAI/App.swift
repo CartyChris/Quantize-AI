@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// Optional launch arguments, used for automation and screenshots:
 /// --lab <path> --agent <goal> --student <path> --attach <path>  --section <name>  --plan  --start  --resume  --size <WxH>  --chat <path>
+/// Put a switch that takes no value last: macOS reads a word left over after one as a file to open, and then shows no window.
 enum LaunchArguments {
     /// The app draws its own window to a file, so screens can be checked while the display is locked. The live scene is replaced by a still of itself.
     static let capturing = CommandLine.arguments.contains("--capture")

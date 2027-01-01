@@ -244,7 +244,7 @@ struct ModelHeaderCard: View {
                 FormatIcon(format: model.format, size: 54)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.name).font(.system(size: 21, weight: .bold, design: .rounded)).lineLimit(1).truncationMode(.middle)
-                    HStack(spacing: 6) {
+                    Wrap(spacing: 6, line: 6) {
                         Chip(text: model.format.title, tint: Theme.indigo)
                         Chip(text: model.architecture, symbol: "cpu")
                         Chip(text: "\(Fmt.params(model.paramCount)) params", symbol: "number")
@@ -255,7 +255,7 @@ struct ModelHeaderCard: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(Fmt.bytes(model.sizeBytes)).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text(Fmt.bytes(model.sizeBytes)).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).fixedSize()
                     Text("original size").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Button { showDetails = true } label: { Image(systemName: "info.circle").font(.system(size: 16)) }
