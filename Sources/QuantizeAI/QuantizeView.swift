@@ -177,8 +177,9 @@ struct UnfinishedBanner: View {
             Image(systemName: "arrow.clockwise.circle.fill").font(.system(size: 26)).foregroundStyle(Theme.brand)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Pick up where you left off").font(.system(size: 14, weight: .semibold))
-                Text("\(run.name) · \(run.finished.count) of \(run.total) steps finished · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(run.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Text("\(run.finished.count) of \(run.total) steps finished · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             Button("Dismiss") { q.unfinished = nil }.buttonStyle(SoftButtonStyle()).help("Forget this run. Finished files stay on disk.")
