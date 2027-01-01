@@ -131,6 +131,8 @@ final class AppModel {
     var petHue: Double { didSet { save("petHue", petHue) } }
     var petChatty: Bool { didSet { save("petChatty", petChatty) } }
     var notifyWhenDone: Bool { didSet { save("notify", notifyWhenDone) } }
+    /// Long runs used to pause whenever the Mac went to sleep.
+    var keepAwake: Bool { didSet { save("keepAwake", keepAwake); _activity?.keepAwake = keepAwake } }
     var aiTimeoutMinutes: Int { didSet { save("aiTimeout", aiTimeoutMinutes) } }
     /// Which AI does what. Empty = the main AI.
     var roles: [String: String] { didSet { save("roles", roles) } }
@@ -227,12 +229,14 @@ final class AppModel {
         petHue = d.object(forKey: "petHue") as? Double ?? 0.1
         petChatty = d.object(forKey: "petChatty") as? Bool ?? true
         notifyWhenDone = d.bool(forKey: "notify")
+        keepAwake = d.object(forKey: "keepAwake") as? Bool ?? true
         aiTimeoutMinutes = d.object(forKey: "aiTimeout") as? Int ?? 10
         roles = (d.dictionary(forKey: "roles") as? [String: String]) ?? [:]
         teacherKinds = d.stringArray(forKey: "teacherKinds") ?? []
         Theme.apply(theme)
         Theme.sceneOn = sceneOn
         _activity = ActivityCenter()
+        _activity?.keepAwake = keepAwake
         _activity?.onFinish = { [weak self] job in
             if job.ok { self?.scenePulse = Date() }
             guard let self, self.notifyWhenDone, !NSApp.isActive else { return }
@@ -399,6 +403,31 @@ final class AppModel {
 
 // MARK: - Quantize session
 
+/// A run that was stopped or cut off, remembered so it can be picked up after the app is opened again.
+struct UnfinishedRun: Codable {
+    var path: String
+    var name: String
+    var format: ModelFormat
+    var budgetGB: Double
+    var context: Int
+    var ladder: [LadderStep]
+    var goal: String
+    var outputRoot: String
+    var finished: [String]
+    var startedAt = Date()
+    var total: Int { ladder.filter(\.enabled).count }
+
+    private static let key = "unfinishedRun"
+    static func load() -> UnfinishedRun? {
+        guard let d = UserDefaults.standard.data(forKey: key), let r = try? JSONDecoder().decode(UnfinishedRun.self, from: d),
+              FileManager.default.fileExists(atPath: r.path) else { return nil }
+        return r
+    }
+    static func store(_ r: UnfinishedRun?) {
+        if let r, let d = try? JSONEncoder().encode(r) { UserDefaults.standard.set(d, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+}
+
 struct RowState {
     var state: StepState = .pending
     var fraction: Double = 0
@@ -436,6 +465,10 @@ final class QuantizeStore {
     var cliff: Double = 60
     var calibrationFile: URL?
     var threads = Hardware.current.performanceCores
+    /// Keep steps that an earlier run finished and that would come out the same.
+    var reuse = UserDefaults.standard.object(forKey: "reuseSteps") as? Bool ?? true { didSet { UserDefaults.standard.set(reuse, forKey: "reuseSteps") } }
+    var evalChunks = UserDefaults.standard.object(forKey: "evalChunks") as? Int ?? 6 { didSet { UserDefaults.standard.set(evalChunks, forKey: "evalChunks") } }
+    var unfinished: UnfinishedRun? = UnfinishedRun.load() { didSet { UnfinishedRun.store(unfinished) } }
     var probes: [Probe] = (UserDefaults.standard.data(forKey: "probes")).flatMap { try? JSONDecoder().decode([Probe].self, from: $0) } ?? Probe.defaults {
         didSet { if let d = try? JSONEncoder().encode(probes) { UserDefaults.standard.set(d, forKey: "probes") } }
     }
@@ -455,6 +488,10 @@ final class QuantizeStore {
     var finishedAt: Date?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var runJob: UUID?
+    /// Seconds and bytes of the steps this run has really produced, for the time estimate.
+    @ObservationIgnored private var paceSeconds = 0.0
+    @ObservationIgnored private var paceBytes = 0.0
+    @ObservationIgnored private var stepBegan: Date?
 
     init(app: AppModel) {
         self.app = app
@@ -470,6 +507,27 @@ final class QuantizeStore {
 
     var enabledCount: Int { ladder.filter(\.enabled).count }
     var hasResults: Bool { rows.values.contains { $0.metrics != nil } }
+    var failedSteps: [LadderStep] { ladder.filter { rows[$0.label]?.state == .failed } }
+    var keptCount: Int { rows.values.filter { $0.metrics?.reused == true }.count }
+
+    /// How much of the whole ladder is done, 0 to 1.
+    var overall: Double {
+        let on = ladder.filter(\.enabled)
+        guard !on.isEmpty else { return 0 }
+        return on.reduce(0.0) { sum, s in
+            guard let r = rows[s.label] else { return sum }
+            return sum + (r.state == .running ? r.fraction : (r.state == .pending ? 0 : 1))
+        } / Double(on.count)
+    }
+
+    /// Time left, from the pace of the steps this run has finished. Nil until one has.
+    func remaining(at now: Date) -> Double? {
+        guard let source, paceBytes > 0, paceSeconds > 0 else { return nil }
+        let left = ladder.filter { $0.enabled && rows[$0.label]?.state == .pending }.reduce(0.0) { $0 + Double($1.estimatedBytes(for: source)) }
+        let current = ladder.first { rows[$0.label]?.state == .running }.map { Double($0.estimatedBytes(for: source)) } ?? 0
+        let spent = stepBegan.map { now.timeIntervalSince($0) } ?? 0
+        return max(1, left * paceSeconds / paceBytes + max(0, current * paceSeconds / paceBytes - spent))
+    }
 
     func estimate(_ step: LadderStep) -> MemoryEstimate? {
         guard let source else { return nil }
@@ -488,7 +546,23 @@ final class QuantizeStore {
 
     // MARK: Attach
 
-    func attach(_ url: URL) {
+    /// Opens the model of a run that was cut off, with the same ladder, and carries on. Steps it finished are kept.
+    func resumeUnfinished() {
+        guard let u = unfinished, !isRunning else { return }
+        if u.outputRoot != app.outputRoot.path, FileManager.default.fileExists(atPath: u.outputRoot) { app.outputRoot = URL(fileURLWithPath: u.outputRoot) }
+        attach(URL(fileURLWithPath: u.path)) {
+            self.budgetGB = u.budgetGB; self.context = u.context; self.targetFormat = u.format; self.goal = u.goal
+            // The pickers rebuild the ladder when these change, so the saved ladder goes in after that.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !self.isRunning, self.source?.url.path == URL(fileURLWithPath: u.path).resolvingSymlinksInPath().path else { return }
+                self.ladder = u.ladder; self.reuse = true
+                self.start()
+            }
+        }
+    }
+
+    func attach(_ url: URL, then next: (@MainActor () -> Void)? = nil) {
         guard !isRunning else { return }
         isInspecting = true; loadError = nil
         Task.detached(priority: .userInitiated) {
@@ -504,6 +578,8 @@ final class QuantizeStore {
                     self.rebuildLadder()
                     self.app.section = .quantize
                     self.app.log("Attached \(m.name) — \(m.format.title), \(Fmt.params(m.paramCount)) params, \(Fmt.bytes(m.sizeBytes)), \(m.precisionLabel)")
+                    if let p = m.problem { self.app.log(p, .error) }
+                    next?()
                 case .failure(let e):
                     self.loadError = e.localizedDescription
                 }
@@ -561,9 +637,11 @@ final class QuantizeStore {
 
     // MARK: Run
 
-    func start() {
+    /// - Parameter fresh: makes every step again, even those an earlier run finished.
+    func start(fresh: Bool = false) {
         guard let source, !isRunning, enabledCount > 0 else { return }
         resetRun()
+        paceSeconds = 0; paceBytes = 0; stepBegan = nil
         var opts = RunOptions(outputRoot: app.outputRoot, budgetGB: budgetGB)
         opts.context = context
         opts.targetFormat = targetFormat
@@ -578,10 +656,13 @@ final class QuantizeStore {
         opts.threads = threads
         opts.goal = goal
         opts.probes = probes
+        opts.evalChunks = evalChunks
+        opts.reuse = reuse && !fresh
         opts.customPython = app.customPython.isEmpty ? nil : app.customPython
         let ai = app.client(.judge)
         for s in ladder where s.enabled { rows[s.label] = RowState() }
         isRunning = true
+        unfinished = UnfinishedRun(path: source.url.path, name: source.name, format: targetFormat, budgetGB: budgetGB, context: context, ladder: ladder, goal: goal, outputRoot: app.outputRoot.path, finished: [])
         startedAt = Date()
         phase = "Getting ready"
         app.log("Starting ladder for \(source.name): \(ladder.filter(\.enabled).map(\.label).joined(separator: " → "))", .command)
@@ -596,7 +677,9 @@ final class QuantizeStore {
                 continuation.finish()
                 await consumer.value
                 self.report = report
-                self.phase = "Finished"
+                let failed = report.results.filter { $0.state == .failed }.count
+                self.phase = failed == 0 ? "Finished" : "Finished, \(failed) step\(failed == 1 ? "" : "s") failed"
+                self.unfinished = nil
                 self.app.log("Finished. Recommended: \(report.recommended ?? "—")", .info)
             } catch is CancellationError {
                 continuation.finish()
@@ -606,7 +689,7 @@ final class QuantizeStore {
             } catch {
                 continuation.finish()
                 await consumer.value
-                self.runError = error.localizedDescription
+                self.runError = Explain.failure(error.localizedDescription)
                 self.phase = "Could not finish"
                 self.app.log("Run failed: \(error.localizedDescription)", .error)
             }
@@ -645,6 +728,15 @@ final class QuantizeStore {
             if let note { r.note = note }
             if s == .done { r.fraction = 1; r.note = "" }
             rows[l] = r
+            if s == .running { stepBegan = Date() }
+            if s == .done {
+                if r.metrics?.reused != true, let b = stepBegan, let source, let st = ladder.first(where: { $0.label == l }) {
+                    paceSeconds += Date().timeIntervalSince(b); paceBytes += Double(st.estimatedBytes(for: source))
+                }
+                stepBegan = nil
+                unfinished?.finished.append(l)
+                unfinished?.ladder = ladder
+            }
             if s == .running { prepTitle = nil; prepFraction = nil }
         case .stepProgress(let l, let f, let note):
             var r = rows[l] ?? RowState()

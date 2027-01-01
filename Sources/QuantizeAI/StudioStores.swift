@@ -23,6 +23,8 @@ final class ActivityCenter {
     var expanded = false
     var dismissed = false
     var focus: UUID?
+    @ObservationIgnored var keepAwake = true { didSet { if !keepAwake { awake.forEach { _ in KeepAwake.shared.end() }; awake = [] } } }
+    @ObservationIgnored private var awake = Set<UUID>()
 
     var current: Job? { jobs.first { $0.id == focus } ?? jobs.last { $0.running } ?? jobs.last }
     var isBusy: Bool { jobs.contains { $0.running } }
@@ -31,6 +33,7 @@ final class ActivityCenter {
     func begin(_ title: String, provider: String = "") -> UUID {
         let job = Job(title: title, provider: provider)
         jobs.append(job)
+        if keepAwake { awake.insert(job.id); KeepAwake.shared.begin(title) }
         if jobs.count > 30 { jobs.removeFirst(jobs.count - 30) }
         focus = job.id
         dismissed = false
@@ -51,6 +54,7 @@ final class ActivityCenter {
     }
 
     func finish(_ id: UUID, ok: Bool, note: String? = nil) {
+        if awake.remove(id) != nil { KeepAwake.shared.end() }
         guard let i = jobs.firstIndex(where: { $0.id == id }), jobs[i].running else { return }
         jobs[i].finishedAt = Date()
         jobs[i].ok = ok
@@ -419,6 +423,7 @@ final class TrainStore {
     func refresh() {
         let brain = app.brain
         datasets = brain.datasets()
+        if !busy { Trainer.markInterrupted(brain) }
         runs = brain.runs()
         notes = brain.notes
         if selectedDataset == nil || !datasets.contains(where: { $0.id == selectedDataset }) { selectedDataset = datasets.first?.id }
@@ -601,6 +606,20 @@ final class TrainStore {
     }
 
     func cancel() { task?.cancel() }
+
+    /// Carries on a fine-tune that was stopped, failed or cut off, from its last saved checkpoint.
+    func resume(_ run: TrainRun) {
+        guard !busy, let at = run.checkpointIter else { return }
+        guard let info = app.brain.datasets().first(where: { $0.id == run.dataset }) else { error = "The dataset “\(run.dataset)” no longer exists, so this run can't continue."; return }
+        let ai = app.client(.teacher), brain = app.brain, root = app.outputRoot, python = app.customPython.isEmpty ? nil : app.customPython
+        liveLoss = run.loss; liveVal = run.valLoss; before = run.baseline; after = nil; peakGB = run.peakMemoryGB
+        begin("Continuing \(run.modelName) from iteration \(at)", provider: ai?.config.kind.title ?? "No teacher")
+        pump { emit in
+            let model = try ModelInspector.inspect(URL(fileURLWithPath: run.modelPath))
+            let done = try await Trainer.fineTune(ai: ai, brain: brain, model: model, dataset: info, config: run.config, outputRoot: root, customPython: python, continuing: run, emit: emit)
+            if (done.gain ?? 0) > 0 { await MainActor.run { self.app.celebrate() } }
+        }
+    }
 }
 
 // MARK: - Agent

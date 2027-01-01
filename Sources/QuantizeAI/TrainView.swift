@@ -385,6 +385,11 @@ struct RunRow: View {
                 }
             }
             HStack(spacing: 8) {
+                if run.canContinue, let at = run.checkpointIter {
+                    Button { app.train.resume(run) } label: { Label("Continue from Iteration \(at)", systemImage: "arrow.clockwise") }
+                        .buttonStyle(SoftButtonStyle(tint: Theme.indigo)).disabled(app.train.busy)
+                        .help("Loads the last saved checkpoint and does the iterations that are left")
+                }
                 if let f = run.fusedPath, FileManager.default.fileExists(atPath: f) {
                     Button { app.chat.load(path: f) } label: { Label("Chat with Trained Model", systemImage: "bubble.left.fill") }.buttonStyle(SoftButtonStyle(tint: Theme.indigo))
                     Button { app.quantize.attach(URL(fileURLWithPath: f)) } label: { Label("Quantize It", systemImage: "square.stack.3d.down.forward") }.buttonStyle(SoftButtonStyle())

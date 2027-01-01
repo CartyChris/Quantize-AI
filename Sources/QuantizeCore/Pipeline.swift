@@ -41,6 +41,11 @@ public struct StepMetrics: Codable, Sendable, Hashable {
     public var retried: Bool = false
     public var isReference: Bool = false
     public var outputPath: String = ""
+    /// How far the measured agreement and divergence could be off by chance (one standard error), when the engine reports it.
+    public var top1Margin: Double?
+    public var kldMargin: Double?
+    /// True when an earlier run had already finished this step and nothing about it has changed.
+    public var reused: Bool?
     public init() {}
 
     /// 0–100 retention estimate: the AI's capability score when present, else same-top-token agreement.
@@ -90,7 +95,10 @@ public struct RunOptions: Sendable {
     public var goal = ""
     public var probes: [Probe] = Probe.defaults
     public var customPython: String?
+    /// Text samples per fidelity check. More samples narrow the margin of error and take longer.
     public var evalChunks = 6
+    /// Keep steps an earlier run finished, when the model, recipe and calibration are unchanged.
+    public var reuse = true
     public init(outputRoot: URL, budgetGB: Double) { self.outputRoot = outputRoot; self.budgetGB = budgetGB }
 }
 
@@ -121,6 +129,8 @@ public final class Pipeline: @unchecked Sendable {
     private var outDir: URL
     private var workDir: URL
     private var baseName: String
+    private var cache = RunCache()
+    private var sourceKey = ""
 
     public init(source: SourceModel, steps: [LadderStep], options: RunOptions, ai: AIClient?, emit: @escaping @Sendable (PipelineEvent) -> Void) {
         self.original = source
@@ -175,6 +185,8 @@ public final class Pipeline: @unchecked Sendable {
         report.provider = ai?.name
         try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: workDir) }
+        cache = options.reuse ? RunCache.load(from: outDir) : RunCache()
+        sourceKey = RunCache.fingerprint(of: original)
 
         let active = steps.filter(\.enabled)
         guard !active.isEmpty else { throw QAIError("Turn on at least one step.") }
@@ -202,12 +214,28 @@ public final class Pipeline: @unchecked Sendable {
         // 2. Calibration text.
         let calibration = try await prepareCalibration()
 
+        let calibrationKey = RunCache.hash([(try? String(contentsOf: calibration, encoding: .utf8)) ?? ""])
+
+        // What an earlier run left that is still valid.
+        let wantsImatrix = gguf && (options.useImatrix || active.contains(where: \.needsImatrix))
+        let matrixKey = wantsImatrix && canRun(source.sizeBytes) && tools?.imatrix != nil ? calibrationKey : "none"
+        let engineKey = gguf ? RunCache.stamp(of: tools!.quantize) : (mlx?.version ?? "")
+        func request(_ s: LadderStep) -> String { RunCache.hash([sourceKey, matrixKey, engineKey] + RunCache.recipe(s)) }
+        let ladderKey = canRun(source.sizeBytes) ? "original" : RunCache.hash(active.map(request))   // a too-large original is stood in for by the first step that runs
+        let qualityKey = RunCache.hash([sourceKey, calibrationKey, engineKey, "\(options.evalChunks)", ladderKey])
+        let probesKey = RunCache.hash([sourceKey, engineKey] + options.probes.map(\.prompt))
+        func prior(_ s: LadderStep) -> RunCache.Entry? {
+            cache.finished(Pipeline.outputURL(root: options.outputRoot, model: source, step: s), request: request(s))
+        }
+
         // 3. Importance matrix (GGUF only).
         var imatrix: URL?
-        let wantsImatrix = gguf && (options.useImatrix || active.contains(where: \.needsImatrix))
-        if wantsImatrix {
+        let allQuantized = active.allSatisfy { prior($0) != nil }
+        if wantsImatrix, allQuantized {
+            imatrix = outDir.appendingPathComponent("\(baseName).imatrix.gguf")   // every step exists, so it is only named, never read
+        } else if wantsImatrix {
             if canRun(source.sizeBytes), let im = tools?.imatrix {
-                imatrix = try await computeImatrix(tool: im, calibration: calibration)
+                imatrix = try await computeImatrix(tool: im, calibration: calibration, key: RunCache.hash([sourceKey, calibrationKey]))
             } else {
                 emit(.log("Skipping the importance matrix: the source model is too large to run on this Mac."))
             }
@@ -219,12 +247,20 @@ public final class Pipeline: @unchecked Sendable {
         var referenceReady = false
         let refFile = workDir.appendingPathComponent(gguf ? "reference.kld" : "reference.npy")
         let qualityPossible = options.measureQuality && (gguf ? tools?.perplexity != nil : true) && Disk.freeBytes(at: outDir) > 1_500_000_000
+        func needsQuality(_ s: LadderStep) -> Bool { qualityPossible && prior(s)?.qualityKey != qualityKey }
+        let oldReference = cache.reference?.request == sourceKey ? cache.reference : nil
         if canRun(source.sizeBytes), qualityPossible || options.runProbes {
             emit(.phase("Measuring the original model"))
             var m = StepMetrics()
+            let keepPPL = oldReference?.qualityKey == qualityKey, keepProbes = oldReference?.probesKey == probesKey
+            if let old = oldReference?.metrics {
+                if keepPPL { m.perplexity = old.perplexity }
+                if keepProbes { m.probes = old.probes; m.tokensPerSecond = old.tokensPerSecond }
+            }
             m.sizeBytes = source.sizeBytes; m.bpw = source.bitsPerWeight; m.isReference = true; m.outputPath = source.url.path
             (m.fit, m.memoryBytes) = { let f = fitInfo(source.sizeBytes); return (f.0, f.1) }()
-            if qualityPossible {
+            // The reference predictions are a large temporary file, so they are made again only if a step still has to be compared with them.
+            if qualityPossible, !keepPPL || active.contains(where: needsQuality) {
                 do {
                     let q = try await measure(model: source.url, calibration: calibration, refIn: nil, refOut: refFile, mlx: mlx, tools: tools, title: "Reading the original model’s predictions")
                     m.perplexity = q.ppl
@@ -233,7 +269,7 @@ public final class Pipeline: @unchecked Sendable {
                     emit(.log("Reference measurement failed: \(error.localizedDescription)"))
                 }
             }
-            if options.runProbes {
+            if options.runProbes, !keepProbes {
                 emit(.prep(title: "Asking the original model the probe questions", fraction: nil))
                 if let p = try? await runProbes(model: source.url, format: gguf ? .gguf : .mlx) {
                     m.probes = p.answers; m.tokensPerSecond = p.tps
@@ -241,6 +277,8 @@ public final class Pipeline: @unchecked Sendable {
             }
             reference = m
             emit(.reference(m, label: referenceLabel))
+            cache.reference = RunCache.Entry(request: sourceKey, step: active[0], stamp: "-", metrics: m, qualityKey: m.perplexity != nil ? qualityKey : nil, probesKey: m.probes.isEmpty ? nil : probesKey)
+            cache.save(to: outDir)
         }
 
         // 5. Walk the ladder.
@@ -260,7 +298,9 @@ public final class Pipeline: @unchecked Sendable {
                 emit(.stepState(step.label, .skipped, note: note))
                 continue
             }
-            let need = step.estimatedBytes(for: source)
+            let asked = request(step), old = prior(step)
+            if let old { step = old.step; step.enabled = true }
+            let need = old == nil ? step.estimatedBytes(for: source) : 0
             if Disk.freeBytes(at: outDir) < need + 600_000_000 {
                 let note = "Not enough free disk space (needs about \(Fmt.bytes(need)))"
                 update(step.label) { $0.state = .skipped; $0.note = note }
@@ -268,13 +308,18 @@ public final class Pipeline: @unchecked Sendable {
                 continue
             }
 
-            emit(.phase("Quantizing \(step.label)"))
+            emit(.phase(old == nil ? "Quantizing \(step.label)" : "Checking \(step.label) from the last run"))
             emit(.stepState(step.label, .running, note: nil))
+            if old != nil, step != step0 { emit(.stepUpdated(step)) }
+            let keys = StageKeys(request: asked, quality: qualityKey, probes: probesKey)
             do {
-                var metrics = try await produce(step: step, imatrix: imatrix, calibration: calibration, refFile: referenceReady ? refFile : nil, qualityPossible: qualityPossible, mlx: mlx, tools: tools)
+                var metrics = try await produce(step: step, imatrix: imatrix, calibration: calibration, refFile: referenceReady ? refFile : nil, qualityPossible: qualityPossible, mlx: mlx, tools: tools, keys: keys, prior: old)
+                if metrics.reused == true { emit(.log("\(step.label): kept from the last run, nothing has changed.")) }
+                if metrics.isReference, reference == nil { reference = metrics; referenceLabel = step.label; emit(.reference(metrics, label: step.label)) }
 
                 // The first runnable step becomes the reference when the original is too big to run.
-                if reference == nil, qualityPossible, canRun(metrics.sizeBytes) {
+                let laterStepsNeedIt = active.contains { $0.label != step.label && needsQuality($0) }
+                if reference == nil || (metrics.isReference && !referenceReady && laterStepsNeedIt), qualityPossible, canRun(metrics.sizeBytes) {
                     emit(.stepProgress(step.label, 0.9, "Using this step as the quality reference"))
                     if let q = try? await measure(model: URL(fileURLWithPath: metrics.outputPath), calibration: calibration, refIn: nil, refOut: refFile, mlx: mlx, tools: tools, title: nil, stepLabel: step.label) {
                         metrics.perplexity = q.ppl
@@ -287,7 +332,7 @@ public final class Pipeline: @unchecked Sendable {
                 }
 
                 // AI judge (with one optional protective retry).
-                if let ai, options.aiJudge, !metrics.isReference, metrics.top1 != nil || !metrics.probes.isEmpty {
+                if let ai, options.aiJudge, !metrics.isReference, !(metrics.reused == true && old?.judge == ai.name), metrics.top1 != nil || !metrics.probes.isEmpty {
                     emit(.stepProgress(step.label, 0.96, "\(ai.config.kind.title) is reviewing this step"))
                     if let j = await judge(ai: ai, step: step, metrics: metrics, reference: reference, history: history, canRetry: true) {
                         metrics.aiScore = j.score; metrics.aiVerdict = j.verdict; metrics.aiSummary = j.summary
@@ -298,7 +343,7 @@ public final class Pipeline: @unchecked Sendable {
                                 emit(.ai("\(step.label): \(j.summary ?? "quality dipped") Retrying with protective overrides."))
                                 emit(.stepUpdated(revised))
                                 step = revised
-                                var again = try await produce(step: step, imatrix: imatrix, calibration: calibration, refFile: referenceReady ? refFile : nil, qualityPossible: qualityPossible, mlx: mlx, tools: tools)
+                                var again = try await produce(step: step, imatrix: imatrix, calibration: calibration, refFile: referenceReady ? refFile : nil, qualityPossible: qualityPossible, mlx: mlx, tools: tools, keys: keys, prior: nil)
                                 again.retried = true
                                 if let j2 = await judge(ai: ai, step: step, metrics: again, reference: reference, history: history, canRetry: false) {
                                     again.aiScore = j2.score; again.aiVerdict = j2.verdict; again.aiSummary = j2.summary
@@ -313,6 +358,7 @@ public final class Pipeline: @unchecked Sendable {
                 }
 
                 update(step.label) { $0.step = step; $0.state = .done; $0.metrics = metrics }
+                remember(step, metrics, keys, judge: metrics.aiVerdict != nil ? (metrics.reused == true && old?.judge == ai?.name ? old?.judge : ai?.name) : nil)
                 emit(.stepMetrics(step.label, metrics))
                 emit(.stepState(step.label, .done, note: nil))
                 history.append((step.label, metrics))
@@ -330,7 +376,7 @@ public final class Pipeline: @unchecked Sendable {
                 emit(.stepState(step.label, .failed, note: "Cancelled"))
                 throw CancellationError()
             } catch {
-                let note = error.localizedDescription
+                let note = Explain.failure(error.localizedDescription)
                 update(step.label) { $0.state = .failed; $0.note = note }
                 emit(.stepState(step.label, .failed, note: note))
                 emit(.log("\(step.label) failed: \(note)"))
@@ -368,6 +414,7 @@ public final class Pipeline: @unchecked Sendable {
                 }
             }
         }
+        report.tips += report.recommended.map { Pipeline.plainTips(done, pick: $0) } ?? []
         report.finishedAt = Date()
         writeReport(report)
         return report
@@ -379,37 +426,79 @@ public final class Pipeline: @unchecked Sendable {
         return pool.first { $0.1.fit == .comfortable } ?? pool.last { $0.1.fit == .tight } ?? pool.last
     }
 
+    /// What the measurements say beyond the pick itself: which steps are too close to call, and what a smaller one would cost.
+    static func plainTips(_ done: [(LadderStep, StepMetrics)], pick: String) -> [String] {
+        guard let p = done.first(where: { $0.0.label == pick }), let top = p.1.top1 else { return [] }
+        let margin = p.1.top1Margin ?? 0
+        func gap(_ m: StepMetrics) -> Double { 2 * ((m.top1Margin ?? 0) * (m.top1Margin ?? 0) + margin * margin).squareRoot() }
+        var tips: [String] = []
+        let smaller = done.filter { $0.1.sizeBytes < p.1.sizeBytes && $0.1.top1 != nil }
+        if margin > 0, let tie = smaller.filter({ top - $0.1.top1! <= gap($0.1) }).min(by: { $0.1.sizeBytes < $1.1.sizeBytes }) {
+            tips.append(String(format: "%.0f%% smaller and too close to call: ", 100 * (1 - Double(tie.1.sizeBytes) / Double(max(1, p.1.sizeBytes))))
+                + tie.0.label + String(format: " matches the reference %.1f%% of the time against %.1f%% for ", tie.1.top1!, top) + pick + ", which is within this test's margin of error.")
+        } else if let next = smaller.max(by: { $0.1.sizeBytes < $1.1.sizeBytes }) {
+            tips.append("Going down to \(next.0.label) saves \(Fmt.bytes(p.1.sizeBytes - next.1.sizeBytes))" + String(format: " and changes the next token %.1f%% more often.", max(0, top - next.1.top1!)))
+        }
+        return tips
+    }
+
+    private struct StageKeys { var request: String; var quality: String; var probes: String }
+
+    /// Saved after every stage, so a crash during a measurement does not cost the file that was already written.
+    private func remember(_ step: LadderStep, _ m: StepMetrics, _ keys: StageKeys, judge: String? = nil) {
+        let file = URL(fileURLWithPath: m.outputPath)
+        cache.steps[file.lastPathComponent] = RunCache.Entry(
+            request: keys.request, step: step, stamp: RunCache.stamp(of: file), metrics: m,
+            qualityKey: m.top1 != nil || m.isReference ? keys.quality : nil, probesKey: m.probes.isEmpty ? nil : keys.probes, judge: judge)
+        cache.save(to: outDir)
+    }
+
     // MARK: Producing one step
 
-    private func produce(step: LadderStep, imatrix: URL?, calibration: URL, refFile: URL?, qualityPossible: Bool, mlx: MLXRuntime?, tools: LlamaTools?) async throws -> StepMetrics {
+    private func produce(step: LadderStep, imatrix: URL?, calibration: URL, refFile: URL?, qualityPossible: Bool, mlx: MLXRuntime?, tools: LlamaTools?, keys: StageKeys, prior: RunCache.Entry?) async throws -> StepMetrics {
         let started = Date()
         let dst = Pipeline.outputURL(root: options.outputRoot, model: source, step: step)
         var m = StepMetrics()
-        if step.format == .gguf {
+        var measured: Quality?
+        if let prior {
+            m = prior.metrics
+            m.reused = true
+            if prior.qualityKey != keys.quality { m.perplexity = nil; m.kld = nil; m.top1 = nil; m.top1Margin = nil; m.kldMargin = nil; m.isReference = false }
+            if prior.probesKey != keys.probes { m.probes = []; m.tokensPerSecond = nil }
+        } else if step.format == .gguf {
             m.bpw = try await quantizeGGUF(tools: tools!, step: step, dst: dst, imatrix: imatrix) ?? step.bpw
         } else {
-            m.bpw = try await quantizeMLX(python: mlx!, step: step, dst: dst) ?? step.bpw
+            let check = qualityPossible ? refFile.map { (calibration, $0) } : nil
+            let r = try await quantizeMLX(python: mlx!, step: step, dst: dst, check: check)
+            m.bpw = r.bpw ?? step.bpw; measured = r.quality
         }
-        m.quantSeconds = Date().timeIntervalSince(started)
+        if prior == nil { m.quantSeconds = Date().timeIntervalSince(started) - (measured?.seconds ?? 0) }
         m.sizeBytes = Disk.size(of: dst)
         m.outputPath = dst.path
         if source.paramCount > 0, step.format == .gguf { m.bpw = Double(m.sizeBytes) * 8 / Double(source.paramCount) }
         let f = fitInfo(m.sizeBytes)
         m.fit = f.0; m.memoryBytes = f.1
+        if prior == nil { remember(step, m, keys) }
         emit(.stepMetrics(step.label, m))
 
         guard canRun(m.sizeBytes) else { return m }
-        if qualityPossible, let refFile {
+        if let q = measured {
+            m.perplexity = q.ppl; m.kld = q.kld; m.top1 = q.top1; m.top1Margin = q.top1Margin; m.kldMargin = q.kldMargin
+            emit(.stepMetrics(step.label, m))
+        } else if qualityPossible, m.top1 == nil, !m.isReference, let refFile {
+            m.reused = nil
             emit(.stepProgress(step.label, 0.72, "Measuring fidelity against the reference"))
             do {
                 let q = try await measure(model: dst, calibration: calibration, refIn: refFile, refOut: nil, mlx: mlx, tools: tools, title: nil, stepLabel: step.label)
-                m.perplexity = q.ppl; m.kld = q.kld; m.top1 = q.top1
+                m.perplexity = q.ppl; m.kld = q.kld; m.top1 = q.top1; m.top1Margin = q.top1Margin; m.kldMargin = q.kldMargin
                 emit(.stepMetrics(step.label, m))
+                remember(step, m, keys)
             } catch is CancellationError { throw CancellationError() } catch {
                 emit(.log("\(step.label): fidelity measurement failed — \(error.localizedDescription)"))
             }
         }
-        if options.runProbes {
+        if options.runProbes, m.probes.isEmpty {
+            m.reused = nil
             emit(.stepProgress(step.label, 0.86, "Running capability probes"))
             if let p = try? await runProbes(model: dst, format: step.format) {
                 m.probes = p.answers; m.tokensPerSecond = p.tps
@@ -454,15 +543,18 @@ public final class Pipeline: @unchecked Sendable {
         return r.combined.lastMatch(#"quant size\s*=\s*[\d.]+\s*MiB\s*\(\s*([\d.]+)\s*BPW"#).flatMap(Double.init)
     }
 
-    private func computeImatrix(tool: URL, calibration: URL) async throws -> URL {
+    private func computeImatrix(tool: URL, calibration: URL, key: String) async throws -> URL {
         let out = outDir.appendingPathComponent("\(baseName).imatrix.gguf")
-        if fm.fileExists(atPath: out.path), Disk.size(of: out) > 1000 {
+        // llama-imatrix saves as it goes, so a stopped run leaves a half-finished matrix behind. Only one recorded as complete, for this model and text, is used again.
+        let partial = outDir.appendingPathComponent("\(baseName).imatrix.partial.gguf")
+        try? fm.removeItem(at: partial)
+        if cache.has(out, key: key) {
             emit(.log("Reusing existing importance matrix."))
             return out
         }
         emit(.phase("Learning which weights matter most"))
         emit(.prep(title: "Computing the importance matrix", fraction: 0))
-        let args = ["-m", source.url.path, "-f", calibration.path, "-o", out.path, "-c", "256", "-b", "256", "--chunks", "24", "-ngl", "999", "-t", "\(options.threads)", "--no-ppl"]
+        let args = ["-m", source.url.path, "-f", calibration.path, "-o", partial.path, "-c", "256", "-b", "256", "--chunks", "24", "-ngl", "999", "-t", "\(options.threads)", "--no-ppl"]
         emit(.log("$ llama-imatrix \(args.joined(separator: " "))"))
         let emit = self.emit
         var total = 24.0
@@ -475,10 +567,15 @@ public final class Pipeline: @unchecked Sendable {
         }
         total = totalBox.value
         _ = total
-        guard r.exitCode == 0, fm.fileExists(atPath: out.path) else {
+        guard r.exitCode == 0, fm.fileExists(atPath: partial.path) else {
+            try? fm.removeItem(at: partial)
             emit(.log("Importance matrix failed; continuing without it.\n" + r.combined.split(separator: "\n").suffix(3).joined(separator: "\n")))
-            throw QAIError("The importance matrix could not be computed. Turn off “Importance matrix” in Options and try again.")
+            throw QAIError("The importance matrix could not be computed. Turn off “Importance matrix” in Options and try again." + (Explain.reason(r.combined).map { " " + $0 } ?? ""))
         }
+        try? fm.removeItem(at: out)
+        try fm.moveItem(at: partial, to: out)
+        cache.record(out, key: key)
+        cache.save(to: outDir)
         return out
     }
 
@@ -488,27 +585,39 @@ public final class Pipeline: @unchecked Sendable {
         }
         guard let script = Engines.convertScript else { throw QAIError("The GGUF converter is missing from this copy of Quantize AI.") }
         let dst = outDir.appendingPathComponent("\(baseName)-F16.gguf")
-        if fm.fileExists(atPath: dst.path), GGUFFile.isGGUF(dst) {
+        let partial = outDir.appendingPathComponent("\(baseName)-F16.partial.gguf")
+        try? fm.removeItem(at: partial)
+        // A conversion from before 1.7 has no record: it is used only if it is whole and newer than the model it came from.
+        func date(_ u: URL) -> Date { ((try? fm.attributesOfItem(atPath: u.resolvingSymlinksInPath().path)[.modificationDate]) as? Date) ?? .distantPast }
+        let config = source.url.appendingPathComponent("config.json")
+        let legacy = cache.files[dst.lastPathComponent] == nil && GGUFFile.isGGUF(dst) && date(dst) > date(config) && (try? GGUFFile(url: dst))?.missingBytes(fileSize: Disk.size(of: dst)) == 0
+        if cache.has(dst, key: sourceKey) || legacy {
             emit(.log("Reusing existing F16 conversion."))
             return try ModelInspector.inspect(dst)
         }
         emit(.phase("Converting to GGUF"))
         emit(.prep(title: "Converting Safetensors to a full-precision GGUF", fraction: nil))
-        let args = [script.path, source.url.path, "--outfile", dst.path, "--outtype", "f16"]
+        let args = [script.path, source.url.path, "--outfile", partial.path, "--outtype", "f16"]
         emit(.log("$ python convert_hf_to_gguf.py \(args.dropFirst().joined(separator: " "))"))
         let emit = self.emit
         let r = try await ProcessRunner.run(python.python, args: args) { line, _ in
             if line.contains("ERROR") || line.contains("Writing") || line.contains("Model successfully") { emit(.log(line)) }
         }
-        guard r.exitCode == 0, fm.fileExists(atPath: dst.path) else {
+        guard r.exitCode == 0, fm.fileExists(atPath: partial.path) else {
+            try? fm.removeItem(at: partial)
             throw QAIError("GGUF conversion failed.\n" + r.combined.split(separator: "\n").suffix(4).joined(separator: "\n"))
         }
+        try? fm.removeItem(at: dst)
+        try fm.moveItem(at: partial, to: dst)
+        cache.record(dst, key: sourceKey)
+        cache.save(to: outDir)
         return try ModelInspector.inspect(dst)
     }
 
     // MARK: MLX
 
-    private func quantizeMLX(python: MLXRuntime, step: LadderStep, dst: URL) async throws -> Double? {
+    /// Writes one step and, when a reference is ready, measures it in the same process: starting Python and importing MLX a second time cost seconds per step.
+    private func quantizeMLX(python: MLXRuntime, step: LadderStep, dst: URL, check: (calibration: URL, reference: URL)?) async throws -> (bpw: Double?, quality: Quality?) {
         guard let script = Engines.mlxScript else { throw QAIError("The MLX sidecar script is missing from this copy of Quantize AI.") }
         let partial = dst.deletingLastPathComponent().appendingPathComponent(dst.lastPathComponent + ".partial", isDirectory: true)
         try? fm.removeItem(at: partial)
@@ -516,18 +625,22 @@ public final class Pipeline: @unchecked Sendable {
         if let r = step.mlxRecipe { spec["recipe"] = r }
         if !step.overrides.isEmpty { spec["overrides"] = step.overrides.map { ["pattern": $0.pattern, "bits": Int($0.type) ?? 8] } }
         let specJSON = String(data: try JSONSerialization.data(withJSONObject: spec), encoding: .utf8)!
-        let args = [script.path, "quantize", "--src", source.url.path, "--dst", partial.path, "--spec", specJSON]
+        var args = [script.path, "quantize", "--src", source.url.path, "--dst", partial.path, "--spec", specJSON]
+        if let check { args += ["--calib", check.calibration.path, "--ref-in", check.reference.path, "--seqs", "\(options.evalChunks)", "--seq-len", "128"] }
         emit(.log("$ python qai_mlx.py quantize --src \(source.url.lastPathComponent) --spec \(specJSON)"))
         let label = step.label
         let emit = self.emit
         let expected = Double(step.estimatedBytes(for: source))
         let bpwBox = Box<Double?>(nil)
         let errBox = Box<String?>(nil)
+        let qualityBox = Box<Quality?>(nil)
+        let written = Box(false)
         let poll = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 700_000_000)
-                let written = Double(Disk.size(of: partial))
-                if written > 0 { emit(.stepProgress(label, 0.22 + 0.48 * min(1, written / max(1, expected)), "Writing quantized weights · \(Fmt.bytes(Int64(written)))")) }
+                if written.value { return }
+                let size = Double(Disk.size(of: partial))
+                if size > 0, !written.value { emit(.stepProgress(label, 0.22 + 0.48 * min(1, size / max(1, expected)), "Writing quantized weights · \(Fmt.bytes(Int64(size)))")) }
             }
         }
         defer { poll.cancel() }
@@ -538,7 +651,9 @@ public final class Pipeline: @unchecked Sendable {
             }
             switch obj["event"] as? String {
             case "progress": emit(.stepProgress(label, (obj["fraction"] as? Double) ?? 0, (obj["note"] as? String) ?? ""))
-            case "done": bpwBox.value = obj["bpw"] as? Double
+            case "done": bpwBox.value = obj["bpw"] as? Double; written.value = true
+            case "checking": emit(.stepProgress(label, 0.72 + 0.12 * ((obj["fraction"] as? Double) ?? 0), "Measuring fidelity"))
+            case "metrics": qualityBox.value = Quality(obj)
             case "error": errBox.value = obj["message"] as? String
             case "log": emit(.log((obj["message"] as? String) ?? ""))
             default: break
@@ -550,12 +665,22 @@ public final class Pipeline: @unchecked Sendable {
         }
         try? fm.removeItem(at: dst)
         try fm.moveItem(at: partial, to: dst)
-        return bpwBox.value
+        return (bpwBox.value, qualityBox.value)
     }
 
     // MARK: Quality measurement
 
-    private struct Quality { var ppl: Double?; var kld: Double?; var top1: Double? }
+    private struct Quality {
+        var ppl: Double?; var kld: Double?; var top1: Double?
+        var kldMargin: Double?; var top1Margin: Double?
+        /// Time spent measuring, when that happened inside the quantizing process.
+        var seconds: Double = 0
+        init() {}
+        init(_ o: [String: Any]) {
+            ppl = o["ppl"] as? Double; kld = o["kld"] as? Double; top1 = o["top1"] as? Double
+            kldMargin = o["kld_margin"] as? Double; top1Margin = o["top1_margin"] as? Double; seconds = (o["seconds"] as? Double) ?? 0
+        }
+    }
 
     private func measure(model: URL, calibration: URL, refIn: URL?, refOut: URL?, mlx: MLXRuntime?, tools: LlamaTools?, title: String?, stepLabel: String? = nil) async throws -> Quality {
         let emit = self.emit
@@ -578,6 +703,8 @@ public final class Pipeline: @unchecked Sendable {
                 q.ppl = text.lastMatch(#"Mean PPL\(Q\)\s*:\s*([\d.]+)"#).flatMap(Double.init)
                 q.kld = text.lastMatch(#"Mean\s+KLD:\s*(-?[\d.eE+-]+)"#).flatMap(Double.init)
                 q.top1 = text.lastMatch(#"Same top p:\s*([\d.]+)"#).flatMap(Double.init)
+                q.kldMargin = text.lastMatch(#"Mean\s+KLD:\s*-?[\d.eE+-]+\s*±\s*([\d.eE+-]+)"#).flatMap(Double.init)
+                q.top1Margin = text.lastMatch(#"Same top p:\s*[\d.]+\s*±\s*([\d.]+)"#).flatMap(Double.init)
             } else {
                 q.ppl = text.lastMatch(#"Final estimate: PPL = ([\d.]+)"#).flatMap(Double.init)
             }
@@ -599,22 +726,31 @@ public final class Pipeline: @unchecked Sendable {
         guard r.exitCode == 0, let obj = box.value else {
             throw QAIError(String(r.stderr.split(separator: "\n").suffix(3).joined(separator: "\n")))
         }
-        return Quality(ppl: obj["ppl"] as? Double, kld: obj["kld"] as? Double, top1: obj["top1"] as? Double)
+        return Quality(obj)
     }
 
     private func runProbes(model: URL, format: ModelFormat) async throws -> (answers: [ProbeAnswer], tps: Double?) {
         let server = ModelServer(modelURL: model, format: format, options: .init(contextSize: 4096))
         try await server.start()
         defer { server.stop() }
-        var answers: [ProbeAnswer] = []
-        var speeds: [Double] = []
-        for p in options.probes {
-            try Task.checkCancellation()
+        let ask: @Sendable (Probe) async throws -> ProbeAnswer = { p in
             let r = try await ChatClient.complete(server: server, messages: [ChatMessage(role: "user", content: p.prompt)], params: ChatParams(temperature: 0, topP: 1, maxTokens: 700, seed: 7))
-            answers.append(ProbeAnswer(category: p.category, prompt: p.prompt, answer: r.text, tokensPerSecond: r.tokensPerSecond))
-            if let s = r.tokensPerSecond { speeds.append(s) }
+            return ProbeAnswer(category: p.category, prompt: p.prompt, answer: r.text, tokensPerSecond: r.tokensPerSecond)
         }
-        return (answers, speeds.isEmpty ? nil : speeds.reduce(0, +) / Double(speeds.count))
+        guard let first = options.probes.first else { return ([], nil) }
+        // The first answer runs alone, so the speed shown is the speed one chat gets. The rest share the GPU, three at a time.
+        var answers: [Int: ProbeAnswer] = [0: try await ask(first)]
+        let rest = Array(options.probes.enumerated().dropFirst()), width = server.sharesGPU ? 3 : 1
+        try await withThrowingTaskGroup(of: (Int, ProbeAnswer).self) { group in
+            for (n, item) in rest.enumerated() {
+                if n >= width, let (i, a) = try await group.next() { answers[i] = a }
+                try Task.checkCancellation()
+                group.addTask { (item.offset, try await ask(item.element)) }
+            }
+            for try await (i, a) in group { answers[i] = a }
+        }
+        let alone = width > 1 ? answers[0]?.tokensPerSecond.map { [$0] } ?? [] : answers.values.compactMap(\.tokensPerSecond)
+        return (answers.sorted { $0.key < $1.key }.map(\.value), alone.isEmpty ? nil : alone.reduce(0, +) / Double(alone.count))
     }
 
     private func judge(ai: AIClient, step: LadderStep, metrics: StepMetrics, reference: StepMetrics?, history: [(String, StepMetrics)], canRetry: Bool) async -> AIJudgement? {
@@ -637,9 +773,15 @@ public final class Pipeline: @unchecked Sendable {
         if let custom = options.calibrationFile, let s = try? String(contentsOf: custom, encoding: .utf8) { text = s }
         if options.aiCalibration, let ai {
             emit(.phase("Writing calibration text"))
-            emit(.prep(title: "\(ai.config.kind.title) is writing calibration text for this model", fraction: nil))
-            if let s = try? await ai.complete(system: "You write realistic, varied text samples.", prompt: AIPrompts.calibration(model: source, focus: options.goal)) {
+            // Kept beside the results: different text would make every finished step look out of date.
+            let kept = outDir.appendingPathComponent(".calibration-ai.txt"), key = RunCache.hash([sourceKey, options.goal])
+            if cache.has(kept, key: key), let s = try? String(contentsOf: kept, encoding: .utf8) {
                 text += "\n\n" + s
+                emit(.log("Reusing the calibration text written for this model."))
+            } else if emitWriting(ai), let s = try? await ai.complete(system: "You write realistic, varied text samples.", prompt: AIPrompts.calibration(model: source, focus: options.goal)) {
+                text += "\n\n" + s
+                try? s.write(to: kept, atomically: true, encoding: .utf8)
+                cache.record(kept, key: key)
                 emit(.ai("Calibration text tailored to this model was added (\(s.split(separator: " ").count) words)."))
             }
         }
@@ -650,6 +792,11 @@ public final class Pipeline: @unchecked Sendable {
         let url = workDir.appendingPathComponent("calibration.txt")
         try text.write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+
+    private func emitWriting(_ ai: AIClient) -> Bool {
+        emit(.prep(title: "\(ai.config.kind.title) is writing calibration text for this model", fraction: nil))
+        return true
     }
 
     private func writeReport(_ report: RunReport) {
@@ -665,7 +812,7 @@ public final class Pipeline: @unchecked Sendable {
         md += "\n| Step | Size | bpw | Fit | Same top token | KL divergence | Perplexity | Speed | AI score |\n|---|---|---|---|---|---|---|---|---|\n"
         func row(_ label: String, _ m: StepMetrics) -> String {
             func f(_ v: Double?, _ fmt: String) -> String { v.map { String(format: fmt, $0) } ?? "—" }
-            return "| \(label) | \(Fmt.bytes(m.sizeBytes)) | \(String(format: "%.2f", m.bpw)) | \(m.fit?.title ?? "—") | \(f(m.top1, "%.1f%%")) | \(f(m.kld, "%.5f")) | \(f(m.perplexity, "%.3f")) | \(f(m.tokensPerSecond, "%.0f tok/s")) | \(f(m.aiScore, "%.0f")) |\n"
+            return "| \(label) | \(Fmt.bytes(m.sizeBytes)) | \(String(format: "%.2f", m.bpw)) | \(m.fit?.title ?? "—") | \(f(m.top1, "%.1f%%"))\(m.top1Margin.map { String(format: " ± %.1f", $0) } ?? "") | \(f(m.kld, "%.5f")) | \(f(m.perplexity, "%.3f")) | \(f(m.tokensPerSecond, "%.0f tok/s")) | \(f(m.aiScore, "%.0f")) |\n"
         }
         if let ref = report.reference, !report.results.contains(where: { $0.step.label == report.referenceLabel }) { md += row("\(report.referenceLabel ?? "Original") (reference)", ref) }
         for r in report.results {

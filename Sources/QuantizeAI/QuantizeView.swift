@@ -73,6 +73,8 @@ struct HeroView: View {
                 .padding(.horizontal, Theme.sceneOn ? 34 : 0).padding(.vertical, Theme.sceneOn ? 20 : 0)
                 .readableSurface(24)
 
+                if let u = q.unfinished { UnfinishedBanner(run: u) }
+
                 dropZone(q)
 
                 if let err = q.loadError {
@@ -164,6 +166,32 @@ struct HeroView: View {
     }
 }
 
+/// Offers to pick up a run that was stopped or cut off.
+struct UnfinishedBanner: View {
+    @Environment(AppModel.self) private var app
+    let run: UnfinishedRun
+
+    var body: some View {
+        let q = app.quantize
+        HStack(spacing: 14) {
+            Image(systemName: "arrow.clockwise.circle.fill").font(.system(size: 26)).foregroundStyle(Theme.brand)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pick up where you left off").font(.system(size: 14, weight: .semibold))
+                Text("\(run.name) · \(run.finished.count) of \(run.total) steps finished · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Button("Dismiss") { q.unfinished = nil }.buttonStyle(SoftButtonStyle()).help("Forget this run. Finished files stay on disk.")
+            Button { q.resumeUnfinished() } label: { Label("Continue", systemImage: "play.fill") }
+                .buttonStyle(PrimaryButtonStyle()).disabled(q.isInspecting)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .frame(maxWidth: 620)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.indigo.opacity(0.10)))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.sceneOn ? Theme.surface : .clear))
+    }
+}
+
 // MARK: - Session
 
 struct SessionView: View {
@@ -225,6 +253,10 @@ struct ModelHeaderCard: View {
                 Button { showDetails = true } label: { Image(systemName: "info.circle").font(.system(size: 16)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Model details")
                     .popover(isPresented: $showDetails, arrowEdge: .bottom) { ModelDetailsView(model: model) }
+            }
+            if let p = model.problem {
+                Label(p, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.fit(.tooBig)).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             }
             if model.isQuantized {
                 Label("This model is already quantized (\(model.precisionLabel)). Re-quantizing works, but starting from the full-precision original gives better results at every step.", systemImage: "info.circle.fill")
@@ -480,7 +512,8 @@ struct ActionBar: View {
         let q = app.quantize
         HStack(spacing: 14) {
             if q.isRunning {
-                ProgressView().controlSize(.small)
+                Gauge(value: q.overall) {}.gaugeStyle(.accessoryCircularCapacity).tint(Theme.indigo).scaleEffect(0.52).frame(width: 30, height: 30)
+                    .accessibilityLabel("Ladder progress").accessibilityValue("\(Int(q.overall * 100)) percent")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(q.phase).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     HStack(spacing: 6) {
@@ -489,7 +522,9 @@ struct ActionBar: View {
                             if let f = q.prepFraction { Text("\(Int(f * 100))%").monospacedDigit() }
                             Text("·")
                         }
-                        if let s = q.startedAt { TimelineView(.periodic(from: s, by: 1)) { ctx in Text(Fmt.duration(ctx.date.timeIntervalSince(s))).monospacedDigit() } }
+                        if let s = q.startedAt { TimelineView(.periodic(from: s, by: 1)) { ctx in
+                            Text("Step \(min(q.enabledCount, q.rows.values.filter { $0.state != .pending && $0.state != .running }.count + 1)) of \(q.enabledCount) · \(Fmt.duration(ctx.date.timeIntervalSince(s)))" + (q.remaining(at: ctx.date).map { " · about \(Fmt.roughly($0)) left" } ?? "")).monospacedDigit()
+                        } }
                     }
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
@@ -502,8 +537,12 @@ struct ActionBar: View {
                 if q.report != nil {
                     Button { NSWorkspace.shared.open(URL(fileURLWithPath: q.report!.outputDir)) } label: { Label("Open Folder", systemImage: "folder") }.buttonStyle(SoftButtonStyle())
                 }
+                if q.hasResults || !q.failedSteps.isEmpty {
+                    Button { q.start(fresh: true) } label: { Label("Start Over", systemImage: "arrow.counterclockwise") }
+                        .buttonStyle(SoftButtonStyle()).help("Make every step again, including the finished ones").disabled(q.enabledCount == 0 || q.isPlanning || !engineReady(q))
+                }
                 Button { q.start() } label: {
-                    Label(q.hasResults ? "Run Again" : "Quantize \(q.enabledCount) Step\(q.enabledCount == 1 ? "" : "s")", systemImage: "play.fill")
+                    Label(!q.failedSteps.isEmpty && q.reuse ? (q.report == nil ? "Continue" : "Retry \(q.failedSteps.count) Failed") : q.hasResults ? "Run Again" : "Quantize \(q.enabledCount) Step\(q.enabledCount == 1 ? "" : "s")", systemImage: "play.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(q.enabledCount == 0 || q.isPlanning || !engineReady(q))
@@ -526,7 +565,7 @@ struct ActionBar: View {
                 Label("This model needs the MLX runtime", systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fit(.tight))
                 SettingsLink { Text("Install it in Settings → Engines").font(.system(size: 11.5)) }.buttonStyle(.link)
             } else if let d = q.finishedAt, let s = q.startedAt, q.hasResults {
-                Text("Finished in \(Fmt.duration(d.timeIntervalSince(s)))").font(.system(size: 13, weight: .semibold))
+                Text("\(q.report == nil ? q.phase : "Finished") \(q.report == nil ? "after" : "in") \(Fmt.duration(d.timeIntervalSince(s)))\(q.keptCount > 0 ? " · \(q.keptCount) kept from the last run" : "")").font(.system(size: 13, weight: .semibold))
                 Text("Saved to \(app.outputRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))").font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             } else {
                 Text("\(q.enabledCount) step\(q.enabledCount == 1 ? "" : "s") · about \(Fmt.bytes(total)) on disk").font(.system(size: 13, weight: .semibold))
@@ -551,6 +590,14 @@ struct OptionsInspector: View {
             Section("Quality checks") {
                 Toggle("Measure fidelity", isOn: $q.measureQuality)
                 Text("Compares each step’s next-token predictions with the original (KL divergence and top-token agreement).").font(.caption).foregroundStyle(.secondary)
+                if q.measureQuality {
+                    Picker("Detail", selection: $q.evalChunks) {
+                        Text("Quick").tag(6)
+                        Text("Careful").tag(16)
+                        Text("Thorough").tag(40)
+                    }
+                    Text("More text narrows the ± shown beside each result. Thorough takes about seven times as long to measure as Quick.").font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Capability probes", isOn: $q.runProbes)
                 Text("Asks every step the same reasoning, math, code and instruction questions.").font(.caption).foregroundStyle(.secondary)
                 Toggle("AI review of each step", isOn: $q.aiJudge).disabled(app.client() == nil)
@@ -582,6 +629,10 @@ struct OptionsInspector: View {
             }
             Section("Performance") {
                 Stepper("CPU threads: \(q.threads)", value: $q.threads, in: 1...max(1, app.hardware.cores))
+            }
+            Section("Repeat runs") {
+                Toggle("Keep finished steps", isOn: $q.reuse)
+                Text("Steps an earlier run finished are kept when the model, recipe and calibration text are the same. Only the rest is made.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Output") {
                 LabeledContent("Folder") {

@@ -49,6 +49,9 @@ public final class ModelServer: @unchecked Sendable {
     public var modelField: String { if let o = lock.withLock({ ollama }) { return o.id }; return format == .gguf ? modelURL.deletingPathExtension().lastPathComponent : "default_model" }
     public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return ollama != nil || (process?.isRunning ?? false) }
 
+    /// True when several requests can be answered side by side (the bundled llama-server keeps a slot for each).
+    var sharesGPU: Bool { format == .gguf && lock.withLock { ollama } == nil }
+
     private static func freePort() -> Int {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return 18080 + Int.random(in: 0..<2000) }
@@ -132,7 +135,7 @@ public final class ModelServer: @unchecked Sendable {
             if Task.isCancelled { stop(); throw CancellationError() }
             if !p.isRunning {
                 let t = lock.withLock { tail.suffix(6).joined(separator: "\n") }
-                throw QAIError("The model could not be loaded.\n\(t)")
+                throw QAIError("The model could not be loaded.\n" + Explain.failure(t))
             }
             var req = URLRequest(url: probe, timeoutInterval: 2)
             req.httpMethod = "GET"

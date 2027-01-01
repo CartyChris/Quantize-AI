@@ -5,7 +5,7 @@ import QuantizeCore
 // usage:
 //   qai inspect <path>
 //   qai plan <path> [--budget 24] [--ai claudeCode|codex|...]
-//   qai run <path> --out <dir> [--steps Q8_0,Q4_K_M] [--budget 24] [--format gguf|mlx] [--ai kind] [--no-probes] [--no-quality] [--no-imatrix]
+//   qai run <path> --out <dir> [--steps Q8_0,Q4_K_M] [--budget 24] [--format gguf|mlx] [--ai kind] [--no-probes] [--no-quality] [--no-imatrix] [--fresh] [--chunks 6]
 //   qai ai <kind> [model]
 //   qai chat <modelpath> <prompt>
 //   qai library <outputRoot>
@@ -27,6 +27,7 @@ func client(_ kind: String?, model: String? = nil) -> AIClient? {
 guard let cmd = args.first else { die("usage: qai inspect|plan|run|ai|chat|library|search …") }
 
 let sem = DispatchSemaphore(value: 0)
+KeepAwake.shared.begin("qai \(cmd)")   // released when the process ends
 Task {
     do {
         switch cmd {
@@ -35,6 +36,7 @@ Task {
             print(m.plannerCard)
             print("kv_bytes_per_token: \(m.kvBytesPerToken)  chat_template: \(m.hasChatTemplate)  details: \(m.details.count) rows")
             print("clean_base_name: \(Pipeline.cleanBaseName(m))")
+            if let p = m.problem { print("problem: \(p)") }
         case "plan":
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let budget = Double(flag("--budget") ?? "") ?? Hardware.current.ramGB
@@ -62,6 +64,8 @@ Task {
             opts.measureQuality = !has("--no-quality")
             opts.useImatrix = !has("--no-imatrix")
             opts.aiCalibration = has("--ai-calibration")
+            opts.reuse = !has("--fresh")   // by default, steps an earlier run finished are kept
+            if let n = flag("--chunks").flatMap(Int.init) { opts.evalChunks = max(1, n) }
             var ladder = Planner.defaultLadder(for: m, target: opts.targetFormat, budgetGB: budget, context: 8192)
             if let wanted = flag("--steps")?.split(separator: ",").map(String.init) {
                 for i in ladder.indices { ladder[i].enabled = wanted.contains { $0.caseInsensitiveCompare(ladder[i].label) == .orderedSame } }
@@ -85,7 +89,7 @@ Task {
             for r in report.results where r.state != .skipped || r.note != nil {
                 if let m = r.metrics {
                     func f(_ v: Double?, _ fmt: String) -> String { v.map { String(format: fmt, $0) } ?? "-" }
-                    print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) bpw=\(f(m.bpw, "%.2f")) fit=\(m.fit?.rawValue ?? "-") top1=\(f(m.top1, "%.1f")) kld=\(f(m.kld, "%.5f")) ppl=\(f(m.perplexity, "%.2f")) tps=\(f(m.tokensPerSecond, "%.0f")) ai=\(f(m.aiScore, "%.0f")) \(m.aiVerdict ?? "") t=\(f(m.quantSeconds, "%.1fs"))\(m.isReference ? " [ref]" : "")\(m.retried ? " [retried]" : "")")
+                    print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) bpw=\(f(m.bpw, "%.2f")) fit=\(m.fit?.rawValue ?? "-") top1=\(f(m.top1, "%.1f")) kld=\(f(m.kld, "%.5f")) ppl=\(f(m.perplexity, "%.2f")) tps=\(f(m.tokensPerSecond, "%.0f")) ai=\(f(m.aiScore, "%.0f")) \(m.aiVerdict ?? "") t=\(f(m.quantSeconds, "%.1fs"))\(m.isReference ? " [ref]" : "")\(m.retried ? " [retried]" : "")\(m.reused == true ? " [kept]" : "")\(m.top1Margin.map { String(format: " ±%.1f", $0) } ?? "")")
                     if has("--show-probes") { for a in m.probes { print("     • [\(a.category)] \(a.answer.prefix(110).replacingOccurrences(of: "\n", with: " ⏎ "))") } }
                 } else {
                     print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(r.state.rawValue) \(r.note ?? "")")
@@ -397,6 +401,7 @@ Task {
                 ("nvidia: a Hugging Face name is accepted, a GGUF is refused", NvidiaKit.problem(with: "Qwen/Qwen2.5-7B-Instruct") == nil && NvidiaKit.problem(with: "/x/model.gguf") != nil),
                 ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
             ]
+            checks += SelfChecks.run()
             // Search: a stubbed AI searches once, then cites one real hit and one that does not exist.
             var turn = 0, sent = ""
             let asked = try? await WeightSearch.ask(question: "where is par?", by: "stub", complete: { _, prompt in
