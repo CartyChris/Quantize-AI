@@ -22,7 +22,8 @@ if ! git -C "$WORK/llama.cpp" checkout --quiet "$REF" 2>/dev/null; then
   git -C "$WORK/llama.cpp" checkout --quiet FETCH_HEAD
   KEEP_CONVERTER=1
 fi
-cmake -S "$WORK/llama.cpp" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_CURL=OFF
+cmake -S "$WORK/llama.cpp" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_CURL=OFF \
+  -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.4-a+dotprod+fp16   # runs on every Apple silicon Mac; a native build on an M4 uses instructions that M1 to M3 don't have
 cmake --build "$WORK/build" --config Release -j --target llama-quantize llama-server llama-imatrix llama-perplexity
 cp "$WORK"/build/bin/llama-{quantize,server,imatrix,perplexity} Resources/bin/
 # The converter and gguf-py come from the same tree.
