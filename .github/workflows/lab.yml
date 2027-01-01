@@ -1,0 +1,14 @@
+name: lab
+on: { push: { branches: ['lab/quantize-bench'] } }
+permissions: { contents: read }
+jobs:
+  bench:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL -o /tmp/l.tgz https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz
+          mkdir -p /tmp/l && tar -xzf /tmp/l.tgz -C /tmp/l --strip-components=1
+          curl -fsSL -o /tmp/q.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          python3 lab/bench.py
