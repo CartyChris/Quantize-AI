@@ -37,12 +37,14 @@ cp -a Resources/bin/*.dylib "$R/dist/Quantize AI.app/Contents/Resources/bin/"
 A="$R/dist/Quantize AI.app/Contents/MacOS/QuantizeAI"; [ -x "$A" ] || exit 1
 shot() { local n=$1 after=$2; shift 2; ( "$A" --capture $R/shots/$n.png --after $after --pet off --scene none "$@" >/dev/null 2>&1 & p=$!; for i in {1..$((after+25))}; do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null ); [ -f $R/shots/$n.png ] || say "no picture $n"; }
 S=(--attach $R/models/Smol-f16.gguf --steps $L)
-shot narrow-attached 8 --appearance light $S --out $R/work/z
-shot done 110 --appearance light $S --out $R/work/b --start
-shot kept 14 --appearance dark $S --out $R/work/b --start
-head -c 200000000 models/Smol-f16.gguf > models/cut.gguf; shot cut 7 --appearance light --attach $R/models/cut.gguf --out $R/work/u
 ( "$A" --scene none $S --out $R/work/c --start >/dev/null 2>&1 & p=$!; for i in {1..150}; do [ -f work/c/Smol/Smol-Q5_K_M.gguf ] && break; sleep 1; done; sleep 2; kill -9 $p ); say "app killed; files: $(ls work/c/Smol | tr '\n' ' ')"; pkill llama
-shot banner 6 --appearance light --section quantize --out $R/work/c
-shot resumed 60 --appearance light --resume --section quantize --out $R/work/other
+( "$A" --capture $R/shots/resumed.png --after 60 --pet off --scene none --appearance light --resume --section quantize --out $R/work/other > app.log 2>&1 & p=$!; for i in {1..30}; do sleep 0.5; kill -0 $p 2>/dev/null || { say "gone after $i half seconds"; break; }; done; sample $p 2 -file smp.txt >/dev/null 2>&1; sed -n '/Call graph/,+45p' smp.txt | cut -c1-170; for i in {1..75}; do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null )
+tail -20 app.log; sleep 8; for f in ~/Library/Logs/DiagnosticReports/QuantizeAI*.ips; do echo "== $f"; python3 - "$f" <<'PY'
+import json,sys
+t=open(sys.argv[1]).read().split('\n',1)[1]; d=json.loads(t); print(d.get('exception'),d.get('termination'),d.get('asi'))
+th=d['threads'][d.get('faultingThread',0)]; im=d['usedImages']
+for f in th['frames'][:28]: print(im[f['imageIndex']].get('name'),f.get('symbol'),f.get('sourceLine'))
+PY
+done
 say "after resume: $(ls work/c/Smol | tr '\n' ' ') other: $(ls work/other 2>&1)"
 for f in shots/*.png; do n=$(basename $f .png); sips -Z 1300 -s format jpeg -s formatOptions 62 $f --out shots/$n.jpg >/dev/null 2>&1; echo "@@IMG $n"; base64 -i shots/$n.jpg | fold -w 4000; echo "@@END"; done
