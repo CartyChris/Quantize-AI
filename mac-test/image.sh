@@ -22,3 +22,11 @@ for m in('mo','mn'): got[m]=set(open(f'{m}/Quantize AI.app/Contents/Resources/bi
 b=lambda n,m:n.encode() in got[m]
 print('@@ model families',len(names),'old engine knows',sum(b(n,'mo') for n in names),'new',sum(b(n,'mn') for n in names),'lost',sorted(n for n in names if b(n,'mo') and not b(n,'mn')))
 P
+python3 - <<'P'
+import re,sys
+src=open('mn/Quantize AI.app/Contents/Resources/llama/gguf-py/gguf/constants.py').read()
+b=open('mn/Quantize AI.app/Contents/Resources/bin/llama-quantize','rb').read()
+lost=[n for n in set(re.findall(r'MODEL_ARCH\.\w+:\s*"([^"]+)"',src)) if b'\0'+n.encode()+b'\0' not in b]
+print('@@ families the converter knows and the engine does not:',lost); sys.exit(bool(lost))
+P
+"mn/Quantize AI.app/Contents/Resources/bin/llama-server" --version 2>&1 | head -2

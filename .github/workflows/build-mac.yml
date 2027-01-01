@@ -12,13 +12,13 @@ jobs:
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 'ee1dd36d9929a4028bf19c3bdddbe1ccb517c0ef' }
+        with: { ref: 'f84f18a395ef07527375f2a9c11185718ff97041' }
       - run: git log -1 --format='source %H %s'; xcodebuild -version; sw_vers; shasum -a 256 -c MANIFEST.sha256 --quiet
       - name: Engines from source
         run: |
-          export MACOSX_DEPLOYMENT_TARGET=14.0   # the app opens on macOS 14, so its engines have to run there too
+
           scripts/build_engines.sh > /tmp/e.log 2>&1 || { tail -60 /tmp/e.log; exit 1; }
-          grep -iE "can't be found|error" /tmp/e.log | head; tail -5 /tmp/e.log; git -C .build/engines/llama.cpp log -1 --format='llama.cpp %H %s'
+          tail -5 /tmp/e.log; Resources/bin/llama-server --version 2>&1 | head -3
           for f in Resources/bin/llama-*; do echo "$f $(otool -l $f | grep -A3 LC_BUILD_VERSION | tr -s '\n ' ' ')"; done; Resources/bin/uv --version
       - name: App and disk image
         run: |
