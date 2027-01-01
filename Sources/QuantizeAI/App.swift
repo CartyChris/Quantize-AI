@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// Optional launch arguments, used for automation and screenshots:
-/// --lab <path> --agent <goal> --student <path> --attach <path>  --section <name>  --plan  --start  --resume  --chat <path>
+/// --lab <path> --agent <goal> --student <path> --attach <path>  --section <name>  --plan  --start  --resume  --size <WxH>  --chat <path>
 enum LaunchArguments {
     /// The app draws its own window to a file, so screens can be checked while the display is locked. The live scene is replaced by a still of itself.
     static let capturing = CommandLine.arguments.contains("--capture")
@@ -156,6 +156,9 @@ enum LaunchArguments {
         }
         if args.contains("--plan") {
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); app.quantize.planWithAI() }
+        }
+        if let size = value("--size")?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 {
+            Task { try? await Task.sleep(nanoseconds: 600_000_000); NSApp.windows.first { $0.canBecomeMain }?.setContentSize(NSSize(width: size[0], height: size[1])) }
         }
         if args.contains("--resume") { Task { try? await Task.sleep(nanoseconds: 1_500_000_000); app.quantize.resumeUnfinished() } }
         if args.contains("--start") {
