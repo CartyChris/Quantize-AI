@@ -38,7 +38,11 @@ A="$R/dist/Quantize AI.app/Contents/MacOS/QuantizeAI"; [ -x "$A" ] || exit 1
 shot() { local n=$1 after=$2; shift 2; ( "$A" --capture $R/shots/$n.png --after $after --pet off --scene none "$@" >/dev/null 2>&1 & p=$!; for i in {1..$((after+25))}; do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null ); [ -f $R/shots/$n.png ] || say "no picture $n"; }
 S=(--attach $R/models/Smol-f16.gguf --steps $L)
 ( "$A" --scene none $S --out $R/work/c --start >/dev/null 2>&1 & p=$!; for i in {1..150}; do [ -f work/c/Smol/Smol-Q5_K_M.gguf ] && break; sleep 1; done; sleep 2; kill -9 $p ); say "app killed; files: $(ls work/c/Smol | tr '\n' ' ')"; pkill llama
-( "$A" --capture $R/shots/resumed.png --after 60 --pet off --scene none --appearance light --resume --section quantize --out $R/work/other > app.log 2>&1 & p=$!; for i in {1..30}; do sleep 0.5; kill -0 $p 2>/dev/null || { say "gone after $i half seconds"; break; }; done; sample $p 2 -file smp.txt >/dev/null 2>&1; sed -n '/Call graph/,+45p' smp.txt | cut -c1-170; for i in {1..75}; do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null )
+system_profiler SPDisplaysDataType | grep Resolution
+B=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$R/dist/Quantize AI.app/Contents/Info.plist"); defaults export $B u.plist; cp -a work/c keep
+for z in 1000x680 1100x700 1024x640 1200x760 1000x680; do n=resumed-$z-$RANDOM; rm -rf work/c; cp -a keep work/c; defaults import $B u.plist
+( "$A" --capture $R/shots/$n.png --after 75 --pet off --scene none --appearance light --size $z --resume --section quantize --out $R/work/other > app.log 2>&1 & p=$!; for i in {1..50}; do sleep 0.5; kill -0 $p 2>/dev/null || { say "gone after $i half seconds"; break; }; done; if kill -0 $p; then say "cpu $(ps -o %cpu=,time= -p $p)"; rm -f smp.txt; sample $p 2 -file smp.txt >/dev/null 2>&1; [ -f smp.txt ] && { grep -c "mach_msg2_trap" smp.txt; grep -n "QuantizeAI)" smp.txt | head -12 | cut -c1-220; }; fi; for i in {1..80}; do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null )
+say "$n picture $(ls shots | grep -c $n) files $(ls work/c/Smol | tr '\n' ' ')"; pkill llama; tail -5 app.log; done
 tail -20 app.log; sleep 8; for f in ~/Library/Logs/DiagnosticReports/QuantizeAI*.ips; do echo "== $f"; python3 - "$f" <<'PY'
 import json,sys
 t=open(sys.argv[1]).read().split('\n',1)[1]; d=json.loads(t); print(d.get('exception'),d.get('termination'),d.get('asi'))
