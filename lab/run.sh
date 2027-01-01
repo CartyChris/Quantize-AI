@@ -37,12 +37,13 @@ cp -a Resources/bin/*.dylib "$R/dist/Quantize AI.app/Contents/Resources/bin/"
 A="$R/dist/Quantize AI.app/Contents/MacOS/QuantizeAI"; [ -x "$A" ] || exit 1
 shot() { local n=$1 after=$2; shift 2; ( "$A" --capture $R/shots/$n.png --after $after --pet off --scene none "$@" >/dev/null 2>&1 & p=$!; for i in {1..$((after+25))}; do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null ); [ -f $R/shots/$n.png ] || say "no picture $n"; }
 S=(--attach $R/models/Smol-f16.gguf --steps $L)
+shot narrow-attached 8 --appearance light $S --out $R/work/z
 shot running 22 --appearance dark $S --out $R/work/a --start
 shot unfinished 6 --appearance light --section quantize --out $R/work/a
-shot done 75 --appearance light $S --out $R/work/b --start
+shot done 130 --appearance light $S --out $R/work/b --start
 shot kept 14 --appearance dark $S --out $R/work/b --start
 head -c 200000000 models/Smol-f16.gguf > models/cut.gguf; shot cut 7 --appearance light --attach $R/models/cut.gguf --out $R/work/u
-for s in train compare discover brain; do shot sec-$s 6 --appearance dark --section $s --out $R/work/b; done
+for s in train library chat compare discover brain; do shot sec-$s 6 --appearance dark --section $s --out $R/work/b; done
 shot lab-open 10 --appearance light --section lab --lab $R/models/Smol-f16.gguf --out $R/work/b
-shot settings 6 --appearance light --settings --window Settings
+shot settings 6 --appearance light --settings
 for f in shots/*.png; do n=$(basename $f .png); sips -Z 1300 -s format jpeg -s formatOptions 62 $f --out shots/$n.jpg >/dev/null 2>&1; echo "@@IMG $n"; base64 -i shots/$n.jpg | fold -w 4000; echo "@@END"; done

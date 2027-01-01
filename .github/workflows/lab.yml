@@ -3,7 +3,7 @@ on: { push: { branches: ['lab/quantize-*'] } }
 permissions: { contents: read }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { part: [cli, app] } }
+    strategy: { fail-fast: false, matrix: { part: [app] } }
     runs-on: macos-26
     timeout-minutes: 45
     steps:
