@@ -1,0 +1,31 @@
+name: lab
+on:
+  push:
+    branches: ['lab/quantize-*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: engines
+        with:
+          path: Resources/bin
+          key: engines-${{ runner.arch }}-${{ hashFiles('scripts/build_engines.sh') }}
+      - name: Build engines
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: scripts/build_engines.sh > engines.log 2>&1 || { tail -40 engines.log; exit 1; }; tail -6 engines.log; git status --short | head
+      - run: python3 -m venv ~/venv && ~/venv/bin/pip install -q mlx-lm numpy huggingface_hub && ~/venv/bin/pip list | grep -i -E "mlx|transformers|numpy"
+      - run: lab/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: |
+            shots
+            work/**/*.md
+            work/**/*.json
+          retention-days: 3
