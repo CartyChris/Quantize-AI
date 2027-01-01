@@ -65,10 +65,7 @@ The logs in `docs/evidence` are unedited apart from replacing local folder paths
 
 - Code Gym did not improve a 0.5B student in any of three tested set-ups. Larger students were not tested on this Mac, and the memory planner's figures for 7B–27B models are estimates.
 - The engines in the 1.6.1 download were compiled on an M4 and use instructions older chips lack. On GitHub's M1 Mac, `llama-perplexity` and `llama-server` stopped with an illegal instruction on every quantized GGUF. `build_engines.sh` now builds for every Apple silicon chip, so this goes away with the next release build.
-<<<<<<< HEAD
-=======
 - On a 1024-point-wide screen, the right edge of Weight Lab, Compare and Discover still loses about 30 points. Wider windows are fine.
->>>>>>> claude/upgrade-1.7.0
 - Carrying on a fine-tune (1.7.0) reloads the last saved LoRA weights, not the optimizer's state, so the first iterations after it can wobble. It covers plain fine-tuning, not Code Gym, campaigns or coaching.
 - The ± beside a fidelity result counts sampling error only, on neighbouring tokens that are not fully independent. Treat it as a lower bound.
 - Not notarized. Claude Code and Codex are reached through their own CLIs, and the Anthropic API path and many providers were not exercised in these tests.
