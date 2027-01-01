@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-VERSION="1.6.1"
+VERSION="1.7.0"
 OUT="${OUT:-$ROOT/dist}"                       # OUT=… builds elsewhere, so a running copy in dist is left alone
 BUNDLE_ID="${BUNDLE_ID:-ai.quantize.app}"      # a different id keeps test settings apart from yours
 APP="$OUT/Quantize AI.app"
@@ -16,7 +16,9 @@ if [[ "${THUMBS:-}" == 1 || ! -d Resources/scenes ]]; then
 fi
 
 echo "▸ Compiling (release)…"
-swift build -c release --product QuantizeAI 2>&1 | grep -E "error|Compiling|Build complete" | tail -3
+mkdir -p .build; LOG="$ROOT/.build/app-build.log"
+swift build -c release --product QuantizeAI > "$LOG" 2>&1 || { grep -E "error" "$LOG" | head -20; echo "  the build failed; the whole log is in $LOG"; exit 1; }
+tail -1 "$LOG"
 BIN="$(swift build -c release --show-bin-path)/QuantizeAI"
 
 echo "▸ Assembling bundle…"
@@ -50,7 +52,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>12</string>
+  <key>CFBundleVersion</key><string>13</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>

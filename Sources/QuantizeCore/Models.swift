@@ -69,6 +69,8 @@ public struct SourceModel: Identifiable, Hashable, Sendable {
     public var details: [DetailRow]
     public var tensorMix: [TensorMixRow]
     public var tensors: [TensorInfo] = []
+    /// Set when the files on disk are not whole, such as a download that was cut short. Nothing made from such a model can work.
+    public var problem: String?
 
     /// One entry of the tensor directory (no weights), used by the Weight Lab and the 3D map.
     public struct TensorInfo: Hashable, Sendable, Identifiable {
@@ -221,6 +223,14 @@ public enum ModelInspector {
             vocabSize: md["tokenizer.ggml.tokens"]?.count ?? archInt("vocab_size"),
             hasChatTemplate: md["tokenizer.chat_template"] != nil, details: details, tensorMix: mixRows)
         model.tensors = infos
+        let short = g.missingBytes(fileSize: Disk.size(of: url))
+        if short > 0 {
+            model.problem = "This file is incomplete: \(Fmt.bytes(short)) is missing from the end, usually because a download was cut short. Download it again."
+        } else if let n = base.firstMatch(#"-\d{5}-of-(\d{5})\.gguf$"#).flatMap(Int.init), let prefix = base.firstMatch(#"^(.*)-\d{5}-of-\d{5}\.gguf$"#) {
+            let dir = url.deletingLastPathComponent(), total = String(format: "%05d", n)
+            let missing = (1...max(1, n)).filter { !FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(prefix)-\(String(format: "%05d", $0))-of-\(total).gguf").path) }
+            if !missing.isEmpty { model.problem = "This model comes in \(n) parts and \(missing.count) \(missing.count == 1 ? "is" : "are") missing: part \(missing.prefix(6).map(String.init).joined(separator: ", ")). Put every part in the same folder." }
+        }
         return model
     }
 
@@ -229,6 +239,8 @@ public enum ModelInspector {
     struct STHeader {
         var format: String?
         var tensors: [(name: String, dtype: String, elements: Int64, shape: [Int])] = []
+        /// Where the last tensor ends, counted from the start of the file.
+        var end: Int64 = 0
     }
 
     static func readSafetensorsHeader(_ url: URL) throws -> STHeader {
@@ -247,6 +259,7 @@ public enum ModelInspector {
             guard let d = v as? [String: Any], let dtype = d["dtype"] as? String, let shape = d["shape"] as? [Any] else { continue }
             let n = shape.reduce(Int64(1)) { $0 * ((($1 as? NSNumber)?.int64Value) ?? 1) }
             h.tensors.append((k, dtype, n, shape.map { ($0 as? NSNumber)?.intValue ?? 1 }))
+            if let last = (d["data_offsets"] as? [NSNumber])?.last { h.end = max(h.end, 8 + Int64(len) + last.int64Value) }
         }
         return h
     }
@@ -270,9 +283,11 @@ public enum ModelInspector {
         var mix: [String: (Int, Int64)] = [:]
         var weightBytes: Int64 = 0
         var infos: [SourceModel.TensorInfo] = []
+        var broken: [String] = []
         for w in weights {
             weightBytes += Disk.size(of: w)
-            guard let h = try? readSafetensorsHeader(w) else { continue }
+            guard let h = try? readSafetensorsHeader(w) else { broken.append(w.lastPathComponent); continue }
+            if h.end > Disk.size(of: w) { broken.append(w.lastPathComponent) }
             if h.format == "mlx" { isMLX = true }
             for t in h.tensors {
                 if qBits != nil, t.name.hasSuffix(".scales") || t.name.hasSuffix(".biases") { continue }
@@ -328,6 +343,14 @@ public enum ModelInspector {
             embeddingLength: int("hidden_size", "n_embd"), headCount: heads,
             kvHeadCount: int("num_key_value_heads") == 0 ? heads : int("num_key_value_heads"),
             vocabSize: int("vocab_size"), hasChatTemplate: hasTemplate, details: details, tensorMix: mixRows)
+        // The index names every shard; a folder without one of them loads only part of the model.
+        if let d = try? Data(contentsOf: url.appendingPathComponent("model.safetensors.index.json")), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let map = o["weight_map"] as? [String: String] {
+            let have = Set(weights.map(\.lastPathComponent)), missing = Set(map.values).subtracting(have).sorted()
+            if !missing.isEmpty { model.problem = "\(missing.count) of this model's \(Set(map.values).count) weight files \(missing.count == 1 ? "is" : "are") missing: \(missing.prefix(3).joined(separator: ", "))\(missing.count > 3 ? "…" : ""). Download the model again." }
+        }
+        if model.problem == nil, let b = broken.first {
+            model.problem = "\(b)\(broken.count > 1 ? " and \(broken.count - 1) more" : "") \(broken.count > 1 ? "are" : "is") incomplete, usually because a download was cut short. Download the model again."
+        }
         model.tensors = infos.sorted { ($0.layer ?? -1, $0.name) < ($1.layer ?? -1, $1.name) }
         return model
     }

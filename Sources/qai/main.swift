@@ -5,7 +5,7 @@ import QuantizeCore
 // usage:
 //   qai inspect <path>
 //   qai plan <path> [--budget 24] [--ai claudeCode|codex|...]
-//   qai run <path> --out <dir> [--steps Q8_0,Q4_K_M] [--budget 24] [--format gguf|mlx] [--ai kind] [--no-probes] [--no-quality] [--no-imatrix]
+//   qai run <path> --out <dir> [--steps Q8_0,Q4_K_M] [--budget 24] [--format gguf|mlx] [--ai kind] [--no-probes] [--no-quality] [--no-imatrix] [--fresh] [--chunks 6]
 //   qai ai <kind> [model]
 //   qai chat <modelpath> <prompt>
 //   qai library <outputRoot>
@@ -27,6 +27,7 @@ func client(_ kind: String?, model: String? = nil) -> AIClient? {
 guard let cmd = args.first else { die("usage: qai inspect|plan|run|ai|chat|library|search …") }
 
 let sem = DispatchSemaphore(value: 0)
+KeepAwake.shared.begin("qai \(cmd)")   // released when the process ends
 Task {
     do {
         switch cmd {
@@ -35,6 +36,7 @@ Task {
             print(m.plannerCard)
             print("kv_bytes_per_token: \(m.kvBytesPerToken)  chat_template: \(m.hasChatTemplate)  details: \(m.details.count) rows")
             print("clean_base_name: \(Pipeline.cleanBaseName(m))")
+            if let p = m.problem { print("problem: \(p)") }
         case "plan":
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let budget = Double(flag("--budget") ?? "") ?? Hardware.current.ramGB
@@ -62,6 +64,8 @@ Task {
             opts.measureQuality = !has("--no-quality")
             opts.useImatrix = !has("--no-imatrix")
             opts.aiCalibration = has("--ai-calibration")
+            opts.reuse = !has("--fresh")   // by default, steps an earlier run finished are kept
+            if let n = flag("--chunks").flatMap(Int.init) { opts.evalChunks = max(1, n) }
             var ladder = Planner.defaultLadder(for: m, target: opts.targetFormat, budgetGB: budget, context: 8192)
             if let wanted = flag("--steps")?.split(separator: ",").map(String.init) {
                 for i in ladder.indices { ladder[i].enabled = wanted.contains { $0.caseInsensitiveCompare(ladder[i].label) == .orderedSame } }
@@ -85,7 +89,7 @@ Task {
             for r in report.results where r.state != .skipped || r.note != nil {
                 if let m = r.metrics {
                     func f(_ v: Double?, _ fmt: String) -> String { v.map { String(format: fmt, $0) } ?? "-" }
-                    print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) bpw=\(f(m.bpw, "%.2f")) fit=\(m.fit?.rawValue ?? "-") top1=\(f(m.top1, "%.1f")) kld=\(f(m.kld, "%.5f")) ppl=\(f(m.perplexity, "%.2f")) tps=\(f(m.tokensPerSecond, "%.0f")) ai=\(f(m.aiScore, "%.0f")) \(m.aiVerdict ?? "") t=\(f(m.quantSeconds, "%.1fs"))\(m.isReference ? " [ref]" : "")\(m.retried ? " [retried]" : "")")
+                    print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) bpw=\(f(m.bpw, "%.2f")) fit=\(m.fit?.rawValue ?? "-") top1=\(f(m.top1, "%.1f")) kld=\(f(m.kld, "%.5f")) ppl=\(f(m.perplexity, "%.2f")) tps=\(f(m.tokensPerSecond, "%.0f")) ai=\(f(m.aiScore, "%.0f")) \(m.aiVerdict ?? "") t=\(f(m.quantSeconds, "%.1fs"))\(m.isReference ? " [ref]" : "")\(m.retried ? " [retried]" : "")\(m.reused == true ? " [kept]" : "")\(m.top1Margin.map { String(format: " ±%.1f", $0) } ?? "")")
                     if has("--show-probes") { for a in m.probes { print("     • [\(a.category)] \(a.answer.prefix(110).replacingOccurrences(of: "\n", with: " ⏎ "))") } }
                 } else {
                     print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(r.state.rawValue) \(r.note ?? "")")
@@ -118,6 +122,7 @@ Task {
             for m in models { print("\(m.origin.rawValue.padding(toLength: 13, withPad: " ", startingAt: 0)) \(m.format.rawValue.padding(toLength: 5, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) \(m.quant.padding(toLength: 8, withPad: " ", startingAt: 0)) \(m.name)  [\(m.group)]") }
         case "teach":
             // qai teach <modelFolder> --brain <dir> --goal "..." [--train 6] [--eval 3] [--iters 40] [--ai codex] [--coach]
+            // qai teach <modelFolder> --brain <dir> --out <dir> --ai none [--iters 200] [--no-eval] [--continue]   trains without a teacher; --continue carries on the last unfinished run
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let brain = Brain(root: URL(fileURLWithPath: flag("--brain") ?? "/tmp/qai-brain"))
             let emit: @Sendable (TrainEvent) -> Void = { e in
@@ -133,9 +138,19 @@ Task {
                 }
             }
             if flag("--ai") == "none" {
+                if brain.datasets().isEmpty {   // sums, so the training path can be tried without a teacher
+                    let info = brain.createDataset(name: "Sums", goal: "Add two numbers.", teacher: "none")
+                    for i in 0..<24 { brain.append(Trace(skill: "sums", prompt: "What is \(i) + \(i * 3)?", answer: "\(i) + \(i * 3) = \(i * 4)", split: i % 6 == 5 ? "eval" : "train"), to: info.id) }
+                }
+                Trainer.markInterrupted(brain)
+                let before = has("--continue") ? brain.runs().first { $0.canContinue } : nil
+                if has("--continue"), before == nil { die("There is no unfinished run with a saved checkpoint.") }
+                if let b = before { print("continuing run \(b.id) (\(b.status)) from iteration \(b.checkpointIter ?? 0) of \(b.config.iters)") }
                 var cfg = TrainConfig(); cfg.iters = Int(flag("--iters") ?? "200")!; cfg.autoIters = false; cfg.numLayers = m.layerCount; cfg.batchSize = 4; cfg.learningRate = 2e-4
-                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: brain.datasets().first!, config: cfg, outputRoot: URL(fileURLWithPath: flag("--out")!), emit: emit)
+                cfg.evaluate = !has("--no-eval"); cfg.fuse = !has("--no-fuse")
+                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: brain.datasets().first!, config: before?.config ?? cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "/tmp/qai-out"), continuing: before, emit: emit)
                 print("no-AI run: loss \(run.loss.first?.loss ?? 0) → \(run.loss.last?.loss ?? 0); working programs \(run.baseline?.working ?? -1)/\(run.baseline?.executed ?? -1) → \(run.after?.working ?? -1)/\(run.after?.executed ?? -1); best iter \(run.bestIter ?? -1); fused \(run.fusedPath ?? "-")")
+                print("iterations recorded: \(run.loss.first?.iter ?? 0) to \(run.loss.last?.iter ?? 0)")
                 break
             }
             guard let ai = client(flag("--ai") ?? "codex", model: flag("--model")) else { die("no ai") }
@@ -397,6 +412,7 @@ Task {
                 ("nvidia: a Hugging Face name is accepted, a GGUF is refused", NvidiaKit.problem(with: "Qwen/Qwen2.5-7B-Instruct") == nil && NvidiaKit.problem(with: "/x/model.gguf") != nil),
                 ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
             ]
+            checks += SelfChecks.run()
             // Search: a stubbed AI searches once, then cites one real hit and one that does not exist.
             var turn = 0, sent = ""
             let asked = try? await WeightSearch.ask(question: "where is par?", by: "stub", complete: { _, prompt in

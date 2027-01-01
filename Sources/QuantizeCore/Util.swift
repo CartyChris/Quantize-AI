@@ -38,6 +38,13 @@ public enum Fmt {
         return "\(m / 60)h \(m % 60)m"
     }
 
+    /// A time estimate, rounded so it doesn't pretend to be exact: "40s", "3m", "1h 20m".
+    public static func roughly(_ s: Double) -> String {
+        if s < 55 { return "\(max(5, Int((s / 5).rounded()) * 5))s" }
+        let m = Int((s / 60).rounded())
+        return m < 60 ? "\(m)m" : "\(m / 60)h \((m % 60) / 5 * 5)m"
+    }
+
     public static func safeName(_ s: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
         let mapped = s.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }
@@ -241,10 +248,13 @@ public enum CodeCheck {
         defer { try? fm.removeItem(at: dir) }
         let file = dir.appendingPathComponent(js ? "check.js" : "check.py")
         guard (try? (code + "\n\n" + test + "\n").write(to: file, atomically: true, encoding: .utf8)) != nil else { return Outcome(passed: false, output: "Could not stage the check.") }
-        let real = exe.resolvingSymlinksInPath()
+        var real = exe.resolvingSymlinksInPath()
+        // Python from Homebrew and python.org starts a second program inside its own framework, which the sandbox refuses. Start that one directly.
+        let inner = real.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Python.app/Contents/MacOS/Python")
+        if !js, fm.isExecutableFile(atPath: inner.path) { real = inner }
         // The interpreter itself may live under the home folder (nvm, uv); allow only its own installation.
         let home = ToolLocator.home.path
-        let roots = Set([exe, real].map { $0.deletingLastPathComponent().deletingLastPathComponent().path })
+        let roots = Set([exe, exe.resolvingSymlinksInPath()].map { $0.deletingLastPathComponent().deletingLastPathComponent().path })
         let allow = roots.map { "(allow file-read* (subpath \"\($0)\"))" }.joined()
         let scratch = dir.resolvingSymlinksInPath().path.replacingOccurrences(of: "/var/", with: "/private/var/").replacingOccurrences(of: "/private/private/", with: "/private/")
         let profile = """
@@ -381,9 +391,23 @@ public enum JSONExtract {
     }
 }
 
+/// Compiled patterns. Progress lines and tensor names are matched thousands of times with the same few patterns, and compiling one costs far more than using it.
+private enum Patterns {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var made: [String: NSRegularExpression] = [:]
+    static func get(_ p: String) -> NSRegularExpression? {
+        lock.lock(); defer { lock.unlock() }
+        if let r = made[p] { return r }
+        guard let r = try? NSRegularExpression(pattern: p, options: []) else { return nil }
+        if made.count > 400 { made.removeAll() }
+        made[p] = r
+        return r
+    }
+}
+
 public extension String {
     func firstMatch(_ pattern: String, group: Int = 1) -> String? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        guard let re = Patterns.get(pattern) else { return nil }
         let ns = self as NSString
         guard let m = re.firstMatch(in: self, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > group else { return nil }
         let r = m.range(at: group)
@@ -391,11 +415,33 @@ public extension String {
     }
 
     func lastMatch(_ pattern: String, group: Int = 1) -> String? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        guard let re = Patterns.get(pattern) else { return nil }
         let ns = self as NSString
         guard let m = re.matches(in: self, range: NSRange(location: 0, length: ns.length)).last, m.numberOfRanges > group else { return nil }
         let r = m.range(at: group)
         return r.location == NSNotFound ? nil : ns.substring(with: r)
+    }
+}
+
+/// Keeps the Mac from going to sleep while long work runs. The display may still turn off. Released when the last job ends.
+public final class KeepAwake: @unchecked Sendable {
+    public static let shared = KeepAwake()
+    private let lock = NSLock()
+    private var jobs = 0
+    private var token: NSObjectProtocol?
+    public var isHolding: Bool { lock.withLock { token != nil } }
+
+    public func begin(_ reason: String) {
+        lock.withLock {
+            jobs += 1
+            if token == nil { token = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: reason) }
+        }
+    }
+    public func end() {
+        lock.withLock {
+            jobs = max(0, jobs - 1)
+            if jobs == 0, let t = token { ProcessInfo.processInfo.endActivity(t); token = nil }
+        }
     }
 }
 

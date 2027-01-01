@@ -1,0 +1,89 @@
+Quantize AI 1.7.0, checks on a GitHub-hosted Mac (Apple M1 virtual machine, 3 cores, 7 GB, macOS 26), January 1, 2027.
+llama.cpp is the official release b13368 and runs on the processor, because this machine's virtual GPU is far slower than a real one.
+"Before" is 1.6.1 with one spelling changed (Swift.Task -> _Concurrency.Task) so that it compiles there. Timings on shared machines vary by 20% and more.
+
+Same measurements, same numbers (SmolLM2-135M-Instruct F16)
+           before                          after
+Q8_0       top1 97.5  KL 0.00391  8.80     top1 97.5 ±0.6  KL 0.00391  8.80
+Q5_K_M     top1 93.3  KL 0.01625  8.88     top1 93.3 ±0.9  KL 0.01625  8.88
+Q4_K_M     top1 90.3  KL 0.04285  9.32     top1 90.3 ±1.1  KL 0.04285  9.32
+
+Running the same ladder a second time
+before     67.1 s (everything is made and measured again)
+after       0.2 s (three steps kept)
+
+Ladder killed with SIGKILL after two of three steps, then run again
+killed after 2 steps
+.quantize-cache.json
+.work
+Smol-Q4_K_M.gguf.partial
+Smol-Q5_K_M.gguf
+Smol-Q8_0.gguf
+Smol.imatrix.gguf
+   log: Reusing existing importance matrix.
+== Measuring the original model
+   reference[F16]: ppl=8.781 probes=5 tps=106
+== Checking Q8_0 from the last run
+   [Q8_0] running 
+   log: Q8_0: kept from the last run, nothing has changed.
+   [Q8_0] done 
+== Checking Q5_K_M from the last run
+   [Q5_K_M] running 
+   log: Q5_K_M: kept from the last run, nothing has changed.
+   [Q5_K_M] done 
+== Quantizing Q4_K_M
+   [Q4_K_M] running 
+   [Q4_K_M] done 
+== Choosing the best fit
+
+=== REPORT ===
+Q8_0       145 MB    bpw=8.61 fit=comfortable top1=97.5 kld=0.00391 ppl=8.80 tps=264 ai=-  t=0.6s [kept] ±0.6
+Q5_K_M     112 MB    bpw=6.67 fit=comfortable top1=93.3 kld=0.01625 ppl=8.88 tps=166 ai=-  t=4.3s [kept] ±0.9
+Q4_K_M     105 MB    bpw=6.27 fit=comfortable top1=90.3 kld=0.04285 ppl=9.32 tps=167 ai=-  t=2.1s ±1.1
+recommended: Q8_0
+headline: Q8_0 is the best fit for 16 GB.
+gguf-after-kill 12.69s exit=0
+
+MLX ladder, Qwen2.5-0.5B-Instruct, 8/6/4-bit with fidelity, first and second pass
+before     47.8 s, 35.3 s
+after      38.4 s, 33.1 s   (same scores: 97.8 / 93.4 / 79.4)
+
+A file cut to 200 of 271 MB
+problem: This file is incomplete: 71 MB is missing from the end, usually because a download was cut short. Download it again.
+
+Fine-tune of 80 iterations killed with SIGKILL after 30, then carried on (qai teach hf --ai none --iters 80 --no-eval --continue)
+after the forced quit
+   Iteration 28 of 80 · loss 0.495
+   val 29 0.7304742932319641
+   iter 30 loss 0.2867732048034668 peak 0.545487192GB
+   Iteration 30 of 80 · loss 0.287
+continue
+continuing run 1400826B (interrupted) from iteration 30 of 80
+== Carrying on from iteration 30
+   val 30 0.4592336118221283
+   val 35 0.2109704613685608
+   iter 40 loss 0.07167206704616547 peak 0.538073928GB
+   val 41 0.1538887470960617
+   val 47 0.21222850680351257
+   iter 50 loss 1.0513464212417603 peak 0.538329432GB
+   val 53 0.4279426038265228
+   val 59 0.37121549248695374
+   iter 60 loss 0.021543631330132484 peak 0.545147224GB
+   val 65 0.282370001077652
+   iter 70 loss 0.2591247856616974 peak 0.545147224GB
+   val 71 0.4317481815814972
+   val 77 0.15177661180496216
+   val 79 0.17387458682060242
+   iter 80 loss 0.014897800050675869 peak 0.545147224GB
+   AI: Validation loss was lowest at iteration 78 of 80; using that checkpoint to avoid overfitting.
+== Saving the trained model
+no-AI run: loss 0.19681018590927124 → 0.014897800050675869; working programs -1/-1 → -1/-1; best iter 78; fused <project>/O/hf/hf-MLX-sums-tuned
+iterations recorded: 31 to 80
+nothing left to continue
+There is no unfinished run with a saved checkpoint.
+exit 1
+D5CC5E86 done 1400826B None [31, 32, 33] [79, 80] 78
+
+Tried and left out: asking the capability questions three at a time (Qwen2.5-0.5B-Instruct Q4_K_M, four questions, processor)
+one at a time     55, 59, 61 tokens per second in all
+three at a time   60, 59, 68 tokens per second in all, and answers repeated less exactly from run to run

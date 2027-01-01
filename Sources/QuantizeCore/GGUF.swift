@@ -34,6 +34,7 @@ public struct GGUFFile {
         public let name: String
         public let dims: [UInt64]
         public let type: UInt32
+        public var offset: UInt64 = 0
         public var elements: Int64 { dims.reduce(Int64(1)) { $0 * Int64(clamping: $1) } }
     }
 
@@ -41,6 +42,19 @@ public struct GGUFFile {
     public let metadata: [String: Value]
     public let metadataOrder: [String]
     public let tensors: [Tensor]
+    /// Where the weights begin in the file.
+    public let dataStart: UInt64
+
+    /// How many bytes the file is short of what its own directory promises. 0 for a whole file.
+    public func missingBytes(fileSize: Int64) -> Int64 {
+        var end: UInt64 = 0
+        for t in tensors {
+            let bits: Double = GGUFFile.tensorTypeBits[t.type] ?? 0
+            let bytes = UInt64(Double(t.elements) * bits / 8)
+            end = max(end, dataStart + t.offset + bytes)
+        }
+        return max(0, Int64(clamping: end) - fileSize)
+    }
 
     // MARK: Type tables
 
@@ -73,11 +87,14 @@ public struct GGUFFile {
         let fh: FileHandle
         var buf = Data()
         var pos = 0
+        private var dropped = 0
+        /// Bytes read so far, counted from the start of the file.
+        var consumed: Int { dropped + pos }
         init(_ fh: FileHandle) { self.fh = fh }
 
         func ensure(_ n: Int) throws {
             if buf.count - pos >= n { return }
-            if pos > 0 { buf.removeSubrange(0..<pos); pos = 0 }
+            if pos > 0 { buf.removeSubrange(0..<pos); dropped += pos; pos = 0 }
             while buf.count < n {
                 guard let chunk = try fh.read(upToCount: max(1 << 20, n - buf.count)), !chunk.isEmpty else {
                     throw QAIError("Unexpected end of GGUF file.")
@@ -199,9 +216,10 @@ public struct GGUFFile {
             var dims: [UInt64] = []
             for _ in 0..<nd { dims.append(try r.scalar(UInt64.self)) }
             let type = try r.scalar(UInt32.self)
-            _ = try r.scalar(UInt64.self) // offset
-            ts.append(Tensor(name: name, dims: dims, type: type))
+            ts.append(Tensor(name: name, dims: dims, type: type, offset: try r.scalar(UInt64.self)))
         }
+        let align = UInt64(max(1, md["general.alignment"]?.int ?? 32))
+        dataStart = (UInt64(r.consumed) + align - 1) / align * align
         metadata = md
         metadataOrder = order
         tensors = ts

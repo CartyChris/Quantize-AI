@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.7.0
+
+Runs that survive being interrupted, faster steps, and results that say how sure they are. Nothing is removed, and models, chats, settings and training data open as before.
+
+- **Stopped runs carry on.** Every finished step is remembered beside its file. Stop a run, crash, or quit halfway, and the next run keeps the steps that are done and makes only the rest. The start screen offers to pick up a run that was cut off. A step is kept only when the model, the recipe, the calibration text and the file itself are unchanged. "Start Over" makes everything again, and the whole behaviour can be switched off in Options.
+- **Failed steps can be retried on their own,** and the reason is given in plain words (out of memory, disk full, incomplete download, unknown architecture) above the engine's own message.
+- **When the GPU can't run a model,** measurements and probes move to the processor instead of being left out.
+- **Less waiting when a run is repeated.** The same three-step ladder took 67 seconds the second time and now takes 0.2, because nothing has to be made again. An MLX step is also written and measured in one process instead of two, which saved 6 to 20% on a 0.5B model. The first GGUF run takes as long as before.
+- **Results show their margin of error.** "Same top token" and KL divergence carry a ±, and the recommendation says when a smaller step is too close to call. Options → Detail measures on more text to narrow it.
+- **Incomplete downloads are caught when you attach them:** a GGUF or Safetensors file that is cut short, or a model with a part missing.
+- **The Mac stays awake while a task runs** (the display can still turn off). Settings has a switch.
+- **Fine-tuning can continue.** A run that was stopped, failed or cut off by a crash offers "Continue from Iteration N" from its last checkpoint. Runs cut off by a crash are no longer shown as running for ever.
+- **While a ladder runs** you see overall progress, the step number and a rough time left.
+- **Fixed: a half-finished importance matrix or F16 conversion could be used.** Stopping a run while either was being written left a partial file that the next run took for a complete one. The importance matrix was also reused for a different model with the same name.
+- **Fixed: code checks with Homebrew's or python.org's Python.** Every attempt failed there, because that Python starts a second program and the sandbox refuses it.
+- **Fixed: GGUF on Macs older than the M4.** The engines were compiled for the M4 only, and on an M1 they stopped as soon as they ran a quantized model. They are now built for every Apple silicon Mac (this needs a new build of the engines: `scripts/build_engines.sh`).
+- **Fixed: screens cut off in smaller windows.** The sidebar slid off one edge and the right side off the other, and settings in Train were squeezed to one letter per line.
+- **Fixed: building from source.** The app builds with Xcode 16 as well as 26, `build_engines.sh` no longer stops at a llama.cpp commit that has disappeared, and `build_app.sh` no longer quits without a word when nothing needed compiling.
+- **Command line:** `qai run` keeps finished steps too. `--fresh` makes them all again and `--chunks N` sets how much text is measured. `qai selftest` has more checks.
+- **Every change is now built and checked on a Mac by GitHub** (`.github/workflows/ci.yml`).
+
 ## 1.6.1
 
 Three small fixes. Nothing is added or removed, and nothing about your models or settings changes.

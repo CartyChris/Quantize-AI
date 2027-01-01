@@ -147,7 +147,7 @@ struct LadderRow: View {
                         if recommended { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Theme.brand).help("Recommended for this budget") }
                         if step.fromAI || step.hasCustomizations { Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(Theme.violet).help("Customised by AI") }
                     }
-                    Text("\(step.quality) · \(String(format: "%.2f", row?.metrics?.bpw ?? step.bpw)) bpw").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(row?.metrics?.reused == true && !running ? "Kept" : step.quality) · \(String(format: "%.2f", row?.metrics?.bpw ?? step.bpw)) bpw").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .frame(width: 150, alignment: .leading)
 
@@ -249,14 +249,14 @@ struct StepDetail: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 8)], spacing: 8) {
                     MetricTile(title: "On disk", value: Fmt.bytes(m.sizeBytes), caption: String(format: "%.2f bits per weight", m.bpw))
                     MetricTile(title: "In memory", value: Fmt.bytes(m.memoryBytes ?? m.sizeBytes), caption: "with \(q.context / 1024)K context", tint: Theme.fit(m.fit))
-                    if let t = m.top1 { MetricTile(title: "Same top token", value: String(format: "%.1f%%", t), caption: "vs. reference", tint: Theme.fidelity(t)) }
-                    if let k = m.kld { MetricTile(title: "KL divergence", value: String(format: "%.4f", k), caption: "lower is better") }
+                    if let t = m.top1 { MetricTile(title: "Same top token", value: String(format: "%.1f%%", t), caption: m.top1Margin.map { String(format: "± %.1f, vs. reference", $0) } ?? "vs. reference", tint: Theme.fidelity(t)) }
+                    if let k = m.kld { MetricTile(title: "KL divergence", value: String(format: "%.4f", k), caption: m.kldMargin.map { String(format: "± %.4f, lower is better", $0) } ?? "lower is better") }
                     if let p = m.perplexity {
                         MetricTile(title: "Perplexity", value: String(format: "%.2f", p), caption: q.reference?.perplexity.map { String(format: "reference %.2f", $0) })
                     }
                     if let s = m.tokensPerSecond { MetricTile(title: "Speed", value: String(format: "%.0f tok/s", s), caption: "on this Mac") }
                     if let a = m.aiScore { MetricTile(title: "AI score", value: String(format: "%.0f / 100", a), caption: m.aiVerdict, tint: Theme.fidelity(a)) }
-                    MetricTile(title: "Quantized in", value: Fmt.duration(m.quantSeconds), caption: m.retried ? "after one AI retry" : nil)
+                    MetricTile(title: "Quantized in", value: Fmt.duration(m.quantSeconds), caption: m.reused == true ? "kept from the last run" : (m.retried ? "after one AI retry" : nil))
                 }
                 if let s = m.aiSummary {
                     Label(s, systemImage: "sparkles").font(.system(size: 12.5)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

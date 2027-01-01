@@ -105,13 +105,19 @@ extension View {
     /// Liquid Glass on macOS 26 and later, a material everywhere else.
     @ViewBuilder func floatingGlass(cornerRadius: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.2)   // older Xcode versions don't know Liquid Glass and could not build the app
         if #available(macOS 26.0, *) {
             self.background(shape.fill(Theme.sceneOn ? Theme.surface : .clear)).glassEffect(.regular, in: shape)
-        } else {
-            self.background(shape.fill(Theme.sceneOn ? Theme.surface : .clear)).background(.regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
-                .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
-        }
+        } else { materialGlass(shape) }
+        #else
+        materialGlass(shape)
+        #endif
+    }
+
+    private func materialGlass(_ shape: RoundedRectangle) -> some View {
+        self.background(shape.fill(Theme.sceneOn ? Theme.surface : .clear)).background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
+            .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
     }
 
     func sectionTitle() -> some View {
@@ -158,6 +164,53 @@ struct EmptyPane<Actions: View>: View {
 }
 
 // MARK: - Small components
+
+/// Places views side by side and starts a new line when the next one doesn't fit. In a narrow window a plain row squeezed its labels to one letter per line.
+struct Wrap: Layout {
+    var spacing: CGFloat = 18
+    var line: CGFloat = 10
+
+    private func rows(_ width: CGFloat, _ views: Subviews) -> [[(Int, CGSize)]] {
+        var out: [[(Int, CGSize)]] = [[]], x: CGFloat = 0
+        for i in views.indices {
+            let s = views[i].sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { out.append([]); x = 0 }
+            out[out.count - 1].append((i, s))
+            x += s.width + spacing
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var widest: CGFloat = 0, tall: CGFloat = 0
+        for (n, row) in rows(width, subviews).enumerated() {
+            var w: CGFloat = 0, h: CGFloat = 0
+            for (k, item) in row.enumerated() {
+                w += item.1.width + (k > 0 ? spacing : 0)
+                h = max(h, item.1.height)
+            }
+            widest = max(widest, w)
+            tall += h + (n > 0 ? line : 0)
+        }
+        return CGSize(width: width.isFinite ? min(width, widest) : widest, height: tall)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(bounds.width, subviews) {
+            var h: CGFloat = 0
+            for item in row { h = max(h, item.1.height) }
+            var x: CGFloat = bounds.minX
+            for (i, s) in row {
+                let top: CGFloat = y + (h - s.height) / 2
+                subviews[i].place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(s))
+                x += s.width + spacing
+            }
+            y += h + line
+        }
+    }
+}
 
 struct Chip: View {
     let text: String

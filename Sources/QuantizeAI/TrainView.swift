@@ -170,7 +170,7 @@ struct TrainView: View {
                     Text("Trains a LoRA adapter on the golden traces, checks held-out tasks before and after with the teacher grading, keeps the best checkpoint, and saves a new standalone model only if it actually improved. Code answers with a check are really run, in a locked-down sandbox.")
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack(spacing: 18) {
+                    Wrap(spacing: 18) {
                         Toggle("Auto length", isOn: $t.config.autoIters).toggleStyle(.switch).controlSize(.small)
                         if !t.config.autoIters { field("Iterations", value: $t.config.iters, width: 70) }
                         field("Batch", value: $t.config.batchSize, width: 46)
@@ -385,6 +385,11 @@ struct RunRow: View {
                 }
             }
             HStack(spacing: 8) {
+                if run.canContinue, let at = run.checkpointIter {
+                    Button { app.train.resume(run) } label: { Label("Continue from Iteration \(at)", systemImage: "arrow.clockwise") }
+                        .buttonStyle(SoftButtonStyle(tint: Theme.indigo)).disabled(app.train.busy)
+                        .help("Loads the last saved checkpoint and does the iterations that are left")
+                }
                 if let f = run.fusedPath, FileManager.default.fileExists(atPath: f) {
                     Button { app.chat.load(path: f) } label: { Label("Chat with Trained Model", systemImage: "bubble.left.fill") }.buttonStyle(SoftButtonStyle(tint: Theme.indigo))
                     Button { app.quantize.attach(URL(fileURLWithPath: f)) } label: { Label("Quantize It", systemImage: "square.stack.3d.down.forward") }.buttonStyle(SoftButtonStyle())
@@ -477,7 +482,7 @@ struct BrainView: View {
                 .padding(18)
             }
             .emptyState(shown.isEmpty, t.datasets.isEmpty ? "The Brain is empty" : "Nothing here yet", symbol: "brain.head.profile", "Golden traces are task-and-ideal-answer pairs. Create lessons in Train, or import your own JSONL, documents or code.") { if t.datasets.isEmpty { Button("Create Lessons in Train") { app.section = .train }.buttonStyle(SoftButtonStyle(tint: Theme.accent)) } }
-            .frame(minWidth: 480, maxWidth: .infinity)
+            .frame(minWidth: 420, maxWidth: .infinity)
         }
     }
 
@@ -598,7 +603,7 @@ struct GymSettings: View {
                     .help("After fine-tuning, teach the model to prefer its correct attempts over its incorrect ones. Kept only if the exam improves.")
                 Stepper("Exam: 36 built in + \(t.gym.teacherExam) by the teacher", value: $t.gym.teacherExam, in: 0...200, step: 12)
             }
-            HStack(spacing: 18) {
+            Wrap(spacing: 18) {
                 HStack(spacing: 6) {
                     Text("Learning rate")
                     TextField("", value: $t.gym.train.learningRate, format: .number.notation(.scientific)).textFieldStyle(.roundedBorder).frame(width: 74)
