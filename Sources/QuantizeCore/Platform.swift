@@ -42,6 +42,18 @@ public enum Platform {
         #endif
     }
 
+    /// Whether a process is still going. One that belongs to somebody else counts as going on Windows, where it can't be opened.
+    static func isRunning(pid: Int32) -> Bool {
+        #if os(Windows)
+        guard let h = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, DWORD(pid)) else { return GetLastError() == DWORD(ERROR_ACCESS_DENIED) }
+        defer { CloseHandle(h) }
+        var code: DWORD = 0
+        return GetExitCodeProcess(h, &code) && code == 259   // STILL_ACTIVE
+        #else
+        return kill(pid, 0) == 0
+        #endif
+    }
+
     /// Moves a file or folder to the Trash (on Windows, to a Trash folder of the app's own).
     public static func trash(_ url: URL) {
         #if os(macOS)

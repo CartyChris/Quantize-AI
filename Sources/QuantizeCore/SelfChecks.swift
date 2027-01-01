@@ -131,7 +131,12 @@ public enum SelfChecks {
             for c in checkpoints { try? Data("x".utf8).write(to: a.appendingPathComponent(String(format: "%07d_adapters.safetensors", c))) }
         }
         try? fm.createDirectory(at: brain.root.appendingPathComponent("runs"), withIntermediateDirectories: true)
-        make("gone", pid: 999_999, checkpoints: [20, 60, 40]); make("live", pid: getppid(), checkpoints: [20]); make("early", pid: 999_999, checkpoints: [])
+        #if os(Windows)
+        let other: Int32 = 4   // the System process
+        #else
+        let other = getppid()
+        #endif
+        make("gone", pid: 999_999, checkpoints: [20, 60, 40]); make("live", pid: other, checkpoints: [20]); make("early", pid: 999_999, checkpoints: [])
         Trainer.markInterrupted(brain)
         let runs = Dictionary(uniqueKeysWithValues: brain.runs().map { ($0.id, $0) })
         let old = #"{"id":"a","kind":"finetune","modelName":"m","modelPath":"/m","dataset":"d","teacher":"","config":\#(String(decoding: (try? JSONEncoder().encode(TrainConfig())) ?? Data(), as: UTF8.self)),"startedAt":0,"status":"done","loss":[],"valLoss":[],"promptHistory":[]}"#

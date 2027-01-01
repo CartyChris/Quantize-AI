@@ -513,23 +513,32 @@ public extension String {
 }
 
 /// Keeps the Mac from going to sleep while long work runs. The display may still turn off. Released when the last job ends.
+/// On Linux and Windows it only counts the jobs: Foundation has no such call there, and the computer follows its own power settings.
 public final class KeepAwake: @unchecked Sendable {
     public static let shared = KeepAwake()
     private let lock = NSLock()
     private var jobs = 0
     private var token: NSObjectProtocol?
+    #if os(macOS)
     public var isHolding: Bool { lock.withLock { token != nil } }
+    #else
+    public var isHolding: Bool { lock.withLock { jobs > 0 } }
+    #endif
 
     public func begin(_ reason: String) {
         lock.withLock {
             jobs += 1
+            #if os(macOS)
             if token == nil { token = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: reason) }
+            #endif
         }
     }
     public func end() {
         lock.withLock {
             jobs = max(0, jobs - 1)
+            #if os(macOS)
             if jobs == 0, let t = token { ProcessInfo.processInfo.endActivity(t); token = nil }
+            #endif
         }
     }
 }

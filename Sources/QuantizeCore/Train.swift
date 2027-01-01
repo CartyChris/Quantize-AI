@@ -567,7 +567,7 @@ public enum Trainer {
     /// Runs whose process is gone were cut off by a crash or a restart. Says so, and finds what can be carried on.
     public static func markInterrupted(_ brain: Brain) {
         for var run in brain.runs() where run.status == "running" {
-            if let p = run.pid, p != ProcessInfo.processInfo.processIdentifier, kill(p, 0) == 0 { continue }
+            if let p = run.pid, p != ProcessInfo.processInfo.processIdentifier, Platform.isRunning(pid: p) { continue }
             if run.pid == nil, Date().timeIntervalSince(run.startedAt) < 86_400 { continue }   // from an older version: only when it is surely over
             run.status = "interrupted"; run.finishedAt = run.finishedAt ?? Date()
             let before = brain.runs().first { $0.id == run.continues }?.checkpointIter ?? 0
