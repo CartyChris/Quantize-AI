@@ -105,13 +105,19 @@ extension View {
     /// Liquid Glass on macOS 26 and later, a material everywhere else.
     @ViewBuilder func floatingGlass(cornerRadius: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.2)   // older Xcode versions don't know Liquid Glass and could not build the app
         if #available(macOS 26.0, *) {
             self.background(shape.fill(Theme.sceneOn ? Theme.surface : .clear)).glassEffect(.regular, in: shape)
-        } else {
-            self.background(shape.fill(Theme.sceneOn ? Theme.surface : .clear)).background(.regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
-                .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
-        }
+        } else { materialGlass(shape) }
+        #else
+        materialGlass(shape)
+        #endif
+    }
+
+    private func materialGlass(_ shape: RoundedRectangle) -> some View {
+        self.background(shape.fill(Theme.sceneOn ? Theme.surface : .clear)).background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
+            .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
     }
 
     func sectionTitle() -> some View {

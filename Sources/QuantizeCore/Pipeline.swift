@@ -131,6 +131,22 @@ public final class Pipeline: @unchecked Sendable {
     private var baseName: String
     private var cache = RunCache()
     private var sourceKey = ""
+    /// Set once the GPU has failed on this model and the processor has not, so later steps don't fail first too.
+    private var cpuOnly = false
+
+    /// Runs a llama.cpp tool on the GPU, and once more on the processor if that fails.
+    private func runEngine(_ tool: URL, _ args: [String], onLine: @escaping @Sendable (String, Bool) -> Void) async throws -> ProcessResult {
+        let cpu = args + ["-dev", "none"]
+        if cpuOnly { return try await ProcessRunner.run(tool, args: cpu, onLine: onLine) }
+        let r = try await ProcessRunner.run(tool, args: args, onLine: onLine)
+        guard r.exitCode != 0 else { return r }
+        try Task.checkCancellation()
+        emit(.log("\(tool.lastPathComponent) failed on the GPU (exit \(r.exitCode)). Trying on the processor, which is slower."))
+        let again = try await ProcessRunner.run(tool, args: cpu, onLine: onLine)
+        guard again.exitCode == 0 else { return r }
+        cpuOnly = true
+        return again
+    }
 
     public init(source: SourceModel, steps: [LadderStep], options: RunOptions, ai: AIClient?, emit: @escaping @Sendable (PipelineEvent) -> Void) {
         self.original = source
@@ -559,7 +575,7 @@ public final class Pipeline: @unchecked Sendable {
         let emit = self.emit
         var total = 24.0
         let totalBox = Box(total)
-        let r = try await ProcessRunner.run(tool, args: args) { line, _ in
+        let r = try await runEngine(tool, args) { line, _ in
             if let n = line.firstMatch(#"computing over (\d+) chunks"#), let v = Double(n) { totalBox.value = v }
             if let c = line.lastMatch(#"\[(\d+)\]"#), let i = Double(c) {
                 emit(.prep(title: "Computing the importance matrix", fraction: min(1, i / max(1, totalBox.value))))
@@ -690,7 +706,7 @@ public final class Pipeline: @unchecked Sendable {
             if let refOut { args += ["-f", calibration.path, "--chunks", "\(options.evalChunks)", "--kl-divergence-base", refOut.path] }
             if let refIn { args += ["--kl-divergence-base", refIn.path, "--kl-divergence"] }
             let chunks = Double(options.evalChunks)
-            let r = try await ProcessRunner.run(tool, args: args) { line, _ in
+            let r = try await runEngine(tool, args) { line, _ in
                 if let title, let c = line.lastMatch(#"\[(\d+)\]"#), let i = Double(c) { emit(.prep(title: title, fraction: min(1, i / chunks))) }
                 if let stepLabel, let c = line.firstMatch(#"^\s*(\d+)\s+[\d.]+\s"#), let i = Double(c) {
                     emit(.stepProgress(stepLabel, 0.72 + 0.12 * min(1, i / chunks), "Measuring fidelity · chunk \(Int(i)) of \(Int(chunks))"))
@@ -730,7 +746,25 @@ public final class Pipeline: @unchecked Sendable {
     }
 
     private func runProbes(model: URL, format: ModelFormat) async throws -> (answers: [ProbeAnswer], tps: Double?) {
-        let server = ModelServer(modelURL: model, format: format, options: .init(contextSize: 4096))
+        do {
+            do { return try await askProbes(model: model, format: format, cpu: cpuOnly) } catch is CancellationError { throw CancellationError() } catch {
+                try Task.checkCancellation()
+                guard format == .gguf, !cpuOnly else { throw error }
+                emit(.log("The probes failed on the GPU. Trying on the processor, which is slower."))
+                let r = try await askProbes(model: model, format: format, cpu: true)
+                cpuOnly = true
+                return r
+            }
+        } catch {
+            if !(error is CancellationError) { emit(.log("The capability probes could not run: \(Explain.failure(error.localizedDescription))")) }
+            throw error
+        }
+    }
+
+    private func askProbes(model: URL, format: ModelFormat, cpu: Bool) async throws -> (answers: [ProbeAnswer], tps: Double?) {
+        var setup = ModelServer.Options(contextSize: 4096)
+        setup.cpuOnly = cpu
+        let server = ModelServer(modelURL: model, format: format, options: setup)
         try await server.start()
         defer { server.stop() }
         let ask: @Sendable (Probe) async throws -> ProbeAnswer = { p in

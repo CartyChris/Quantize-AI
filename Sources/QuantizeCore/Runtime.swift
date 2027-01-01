@@ -20,6 +20,8 @@ public final class ModelServer: @unchecked Sendable {
         public var draftPath: String? = nil
         /// Keep mixture-of-experts weights of the first N blocks on the CPU side (GGUF).
         public var cpuMoeLayers = 0
+        /// Leave the GPU out entirely (GGUF). Slower, but works for a model or a Mac the Metal engine can't handle.
+        public var cpuOnly = false
         public init(contextSize: Int = 4096, gpuLayers: Int = 999, threads: Int? = nil) {
             self.contextSize = contextSize; self.gpuLayers = gpuLayers; self.threads = threads
         }
@@ -92,6 +94,7 @@ public final class ModelServer: @unchecked Sendable {
             guard let server = Engines.llama()?.server else { throw QAIError("llama-server is not available.") }
             p.executableURL = server
             var args = ["-m", modelURL.path, "--host", "127.0.0.1", "--port", "\(port)", "-c", "\(options.contextSize)", "-ngl", "\(options.gpuLayers)"]
+            if options.cpuOnly { args += ["-dev", "none"] }
             if let t = options.threads { args += ["-t", "\(t)"] }
             if options.kvCacheType != "f16" { args += ["-ctk", options.kvCacheType, "-ctv", options.kvCacheType, "-fa", "on"] }
             if options.contextShift { args.append("--context-shift") }

@@ -248,10 +248,13 @@ public enum CodeCheck {
         defer { try? fm.removeItem(at: dir) }
         let file = dir.appendingPathComponent(js ? "check.js" : "check.py")
         guard (try? (code + "\n\n" + test + "\n").write(to: file, atomically: true, encoding: .utf8)) != nil else { return Outcome(passed: false, output: "Could not stage the check.") }
-        let real = exe.resolvingSymlinksInPath()
+        var real = exe.resolvingSymlinksInPath()
+        // Python from Homebrew and python.org starts a second program inside its own framework, which the sandbox refuses. Start that one directly.
+        let inner = real.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Python.app/Contents/MacOS/Python")
+        if !js, fm.isExecutableFile(atPath: inner.path) { real = inner }
         // The interpreter itself may live under the home folder (nvm, uv); allow only its own installation.
         let home = ToolLocator.home.path
-        let roots = Set([exe, real].map { $0.deletingLastPathComponent().deletingLastPathComponent().path })
+        let roots = Set([exe, exe.resolvingSymlinksInPath()].map { $0.deletingLastPathComponent().deletingLastPathComponent().path })
         let allow = roots.map { "(allow file-read* (subpath \"\($0)\"))" }.joined()
         let scratch = dir.resolvingSymlinksInPath().path.replacingOccurrences(of: "/var/", with: "/private/var/").replacingOccurrences(of: "/private/private/", with: "/private/")
         let profile = """
