@@ -5,14 +5,14 @@ on:
     branches: ['build/mac-1.7.0']
 permissions:
   contents: read
-concurrency: { group: mac, cancel-in-progress: true }
+concurrency: { group: mac-final, cancel-in-progress: true }
 jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 'e1ce550d66bd99cc5a0df9b6ab89216d5b84bc07' }
+        with: { ref: '08b252918a8e18ee4e701279d81548d790750007' }
       - run: git log -1 --format='source %H %s'; xcodebuild -version; sw_vers; shasum -a 256 -c MANIFEST.sha256 --quiet
       - name: Engines from source
         run: |

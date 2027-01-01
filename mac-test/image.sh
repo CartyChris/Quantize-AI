@@ -30,3 +30,4 @@ lost=[n for n in set(re.findall(r'MODEL_ARCH\.\w+:\s*"([^"]+)"',src)) if b'\0'+n
 print('@@ families the converter knows and the engine does not:',lost); sys.exit(bool(lost))
 P
 "mn/Quantize AI.app/Contents/Resources/bin/llama-server" --version 2>&1 | head -2
+grep -q "build 11541, commit ce8c04021" <("mn/Quantize AI.app/Contents/Resources/bin/llama-server" --version 2>&1) && echo "@@ engine version as before"
