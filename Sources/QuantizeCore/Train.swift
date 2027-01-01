@@ -304,7 +304,7 @@ public enum Teacher {
         for (split, wanted) in [("train", trainCount), ("eval", evalCount)] where wanted > 0 {
             var got = 0
             while got < wanted {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 let n = min(12, wanted - got)
                 emit(.progress(Double(tasks.count) / Double(max(1, trainCount + evalCount)) * 0.15, "\(ai.config.kind.title) is writing \(split == "eval" ? "held-out evaluation" : "training") tasks (\(got)/\(wanted))"))
                 let avoid = (existing + tasks.map(\.0.prompt)).suffix(40).map { "- " + String($0.prefix(90)) }.joined(separator: "\n")
@@ -395,7 +395,7 @@ public enum Teacher {
     public static func ingest(files: [URL], ai: AIClient?, brain: Brain, dataset: DatasetInfo, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> Int {
         var added = 0
         for file in files {
-            try Swift.Task.checkCancellation()
+            try _Concurrency.Task.checkCancellation()
             guard let text = try? String(contentsOf: file, encoding: .utf8), !text.isEmpty else { continue }
             let source = "user:\(file.lastPathComponent)"
             if file.pathExtension.lowercased() == "jsonl" || file.pathExtension.lowercased() == "json" {
@@ -423,7 +423,7 @@ public enum Teacher {
                 return String(text[s..<(text.index(s, offsetBy: 3000, limitedBy: text.endIndex) ?? text.endIndex)])
             }
             for (i, chunk) in chunks.enumerated() {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 emit(.progress(Double(i) / Double(chunks.count), "\(ai.config.kind.title) is turning \(file.lastPathComponent) into examples (\(i + 1)/\(chunks.count))"))
                 let prompt = """
                 Turn this material from the user into training examples for a small local model. Goal of the training: \(dataset.goal)
@@ -456,7 +456,7 @@ public enum Teacher {
         var speeds: [Double] = []
         do {
             for (i, t) in tasks.enumerated() {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 emit(.progress(Double(i) / Double(tasks.count) * 0.6, "\(phase): student answering task \(i + 1) of \(tasks.count)"))
                 var msgs: [ChatMessage] = []
                 if let s = systemPrompt, !s.isEmpty { msgs.append(ChatMessage(role: "system", content: s)) }
@@ -480,7 +480,7 @@ public enum Teacher {
         if let ai {
             let byID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
             for start in stride(from: 0, to: items.count, by: 4) {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 let batch = Array(items[start..<min(items.count, start + 4)])
                 emit(.progress(0.6 + 0.4 * Double(start) / Double(items.count), "\(phase): \(ai.config.kind.title) is grading answers \(start + 1)–\(start + batch.count)"))
                 let body = batch.enumerated().map { i, item -> String in
@@ -499,7 +499,7 @@ public enum Teacher {
                 for _ in 0..<3 where graded == nil {
                     do { graded = try JSONExtract.decode(Grades.self, from: try await ai.complete(system: AIPrompts.system, prompt: prompt)) }
                     catch is CancellationError { throw CancellationError() }
-                    catch { why = error.localizedDescription; try await Swift.Task.sleep(nanoseconds: 2_000_000_000) }
+                    catch { why = error.localizedDescription; try await _Concurrency.Task.sleep(nanoseconds: 2_000_000_000) }
                 }
                 // An ungraded answer is not a zero: treating it as one would throw away good training.
                 guard let g = graded, Set(g.grades.map(\.id)).isSuperset(of: 1...batch.count) else { throw QAIError("\(ai.config.kind.title) could not grade the answers. \(why)") }
@@ -657,7 +657,7 @@ public enum Trainer {
         let start = best
         var bestAdapter: String?, bestRun: TrainRun?
         for round in 1...max(1, rounds) {
-            try Swift.Task.checkCancellation()
+            try _Concurrency.Task.checkCancellation()
             // Only skill names and grader notes reach the teacher — never the held-out questions themselves.
             let bySkill = Dictionary(grouping: best.items, by: \.skill).mapValues { i in i.compactMap(\.score).reduce(0, +) / Double(max(1, i.compactMap(\.score).count)) }
             let weak = bySkill.sorted { $0.value < $1.value }.prefix(3)
@@ -725,7 +725,7 @@ public enum Trainer {
             run.promptHistory.append(.init(round: 0, prompt: "", score: best.score, why: "No system prompt"))
             brain.save(run)
             for round in 1...max(1, rounds) {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 emit(.stage("Coaching round \(round) of \(rounds)"))
                 emit(.progress(nil, "\(ai.config.kind.title) is rewriting the system prompt"))
                 let improved = try await Teacher.improvePrompt(ai: ai, goal: dataset.goal, current: current, eval: lastEval)
