@@ -197,10 +197,13 @@ struct UnfinishedBanner: View {
 
 struct SessionView: View {
     @Environment(AppModel.self) private var app
-    @State private var wide = true   // the two cards need about 860 points side by side; below that the right one was cut off
+    @Environment(\.paneWidth) private var pane
+    @State private var own: CGFloat = .infinity   // smaller than the pane while the options are open
 
     var body: some View {
         let q = app.quantize
+        let width = min(1040, pane, own)
+        let wide = width >= 860   // the two cards need about that much side by side; below it the right one was cut off
         ScrollView {
             VStack(spacing: 16) {
                 if let m = q.source { ModelHeaderCard(model: m) }
@@ -220,11 +223,11 @@ struct SessionView: View {
             .padding(.horizontal, 24)
             .padding(.top, 18)
             .padding(.bottom, 96)
-            .frame(maxWidth: 1040)
+            .frame(width: width)
             .frame(maxWidth: .infinity)
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 860 } action: { wide = $0 }
-        .overlay(alignment: .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(maxWidth: 1040) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { own = $0 }
+        .overlay(alignment: .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(width: width) }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: q.report?.recommended)
     }
 }

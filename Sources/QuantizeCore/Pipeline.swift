@@ -769,24 +769,16 @@ public final class Pipeline: @unchecked Sendable {
         let server = ModelServer(modelURL: model, format: format, options: setup)
         try await server.start()
         defer { server.stop() }
-        let ask: @Sendable (Probe) async throws -> ProbeAnswer = { p in
+        var answers: [ProbeAnswer] = []
+        var speeds: [Double] = []
+        // One after another on purpose: asked side by side they took as long in all, and the answers of the same model varied more from run to run.
+        for p in options.probes {
+            try Task.checkCancellation()
             let r = try await ChatClient.complete(server: server, messages: [ChatMessage(role: "user", content: p.prompt)], params: ChatParams(temperature: 0, topP: 1, maxTokens: 700, seed: 7))
-            return ProbeAnswer(category: p.category, prompt: p.prompt, answer: r.text, tokensPerSecond: r.tokensPerSecond)
+            answers.append(ProbeAnswer(category: p.category, prompt: p.prompt, answer: r.text, tokensPerSecond: r.tokensPerSecond))
+            if let s = r.tokensPerSecond { speeds.append(s) }
         }
-        guard let first = options.probes.first else { return ([], nil) }
-        // The first answer runs alone, so the speed shown is the speed one chat gets. The rest share the GPU, three at a time.
-        var answers: [Int: ProbeAnswer] = [0: try await ask(first)]
-        let rest = Array(options.probes.enumerated().dropFirst()), width = server.sharesGPU ? 3 : 1
-        try await withThrowingTaskGroup(of: (Int, ProbeAnswer).self) { group in
-            for (n, item) in rest.enumerated() {
-                if n >= width, let (i, a) = try await group.next() { answers[i] = a }
-                try Task.checkCancellation()
-                group.addTask { (item.offset, try await ask(item.element)) }
-            }
-            for try await (i, a) in group { answers[i] = a }
-        }
-        let alone = width > 1 ? answers[0]?.tokensPerSecond.map { [$0] } ?? [] : answers.values.compactMap(\.tokensPerSecond)
-        return (answers.sorted { $0.key < $1.key }.map(\.value), alone.isEmpty ? nil : alone.reduce(0, +) / Double(alone.count))
+        return (answers, speeds.isEmpty ? nil : speeds.reduce(0, +) / Double(speeds.count))
     }
 
     private func judge(ai: AIClient, step: LadderStep, metrics: StepMetrics, reference: StepMetrics?, history: [(String, StepMetrics)], canRetry: Bool) async -> AIJudgement? {

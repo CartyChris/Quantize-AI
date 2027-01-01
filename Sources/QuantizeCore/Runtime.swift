@@ -51,9 +51,6 @@ public final class ModelServer: @unchecked Sendable {
     public var modelField: String { if let o = lock.withLock({ ollama }) { return o.id }; return format == .gguf ? modelURL.deletingPathExtension().lastPathComponent : "default_model" }
     public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return ollama != nil || (process?.isRunning ?? false) }
 
-    /// True when several requests can be answered side by side (the bundled llama-server keeps a slot for each).
-    var sharesGPU: Bool { format == .gguf && lock.withLock { ollama } == nil }
-
     private static func freePort() -> Int {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return 18080 + Int.random(in: 0..<2000) }

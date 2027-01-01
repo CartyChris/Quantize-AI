@@ -169,6 +169,12 @@ enum LaunchArguments {
 
 // MARK: - Root
 
+private struct PaneWidthKey: EnvironmentKey { static let defaultValue: CGFloat = .infinity }
+extension EnvironmentValues {
+    /// The width of the area beside the sidebar, for screens that arrange themselves by it.
+    var paneWidth: CGFloat { get { self[PaneWidthKey.self] } set { self[PaneWidthKey.self] = newValue } }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
@@ -196,6 +202,7 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .frame(width: space.size.width)
+            .environment(\.paneWidth, space.size.width)
             }
             .background(BackdropView())
             .overlay(alignment: .top) {
