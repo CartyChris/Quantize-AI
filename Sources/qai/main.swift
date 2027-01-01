@@ -122,6 +122,7 @@ Task {
             for m in models { print("\(m.origin.rawValue.padding(toLength: 13, withPad: " ", startingAt: 0)) \(m.format.rawValue.padding(toLength: 5, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) \(m.quant.padding(toLength: 8, withPad: " ", startingAt: 0)) \(m.name)  [\(m.group)]") }
         case "teach":
             // qai teach <modelFolder> --brain <dir> --goal "..." [--train 6] [--eval 3] [--iters 40] [--ai codex] [--coach]
+            // qai teach <modelFolder> --brain <dir> --out <dir> --ai none [--iters 200] [--no-eval] [--continue]   trains without a teacher; --continue carries on the last unfinished run
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let brain = Brain(root: URL(fileURLWithPath: flag("--brain") ?? "/tmp/qai-brain"))
             let emit: @Sendable (TrainEvent) -> Void = { e in
@@ -137,9 +138,19 @@ Task {
                 }
             }
             if flag("--ai") == "none" {
+                if brain.datasets().isEmpty {   // sums, so the training path can be tried without a teacher
+                    let info = brain.createDataset(name: "Sums", goal: "Add two numbers.", teacher: "none")
+                    for i in 0..<24 { brain.append(Trace(skill: "sums", prompt: "What is \(i) + \(i * 3)?", answer: "\(i) + \(i * 3) = \(i * 4)", split: i % 6 == 5 ? "eval" : "train"), to: info.id) }
+                }
+                Trainer.markInterrupted(brain)
+                let before = has("--continue") ? brain.runs().first { $0.canContinue } : nil
+                if has("--continue"), before == nil { die("There is no unfinished run with a saved checkpoint.") }
+                if let b = before { print("continuing run \(b.id) (\(b.status)) from iteration \(b.checkpointIter ?? 0) of \(b.config.iters)") }
                 var cfg = TrainConfig(); cfg.iters = Int(flag("--iters") ?? "200")!; cfg.autoIters = false; cfg.numLayers = m.layerCount; cfg.batchSize = 4; cfg.learningRate = 2e-4
-                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: brain.datasets().first!, config: cfg, outputRoot: URL(fileURLWithPath: flag("--out")!), emit: emit)
+                cfg.evaluate = !has("--no-eval"); cfg.fuse = !has("--no-fuse")
+                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: brain.datasets().first!, config: before?.config ?? cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "/tmp/qai-out"), continuing: before, emit: emit)
                 print("no-AI run: loss \(run.loss.first?.loss ?? 0) → \(run.loss.last?.loss ?? 0); working programs \(run.baseline?.working ?? -1)/\(run.baseline?.executed ?? -1) → \(run.after?.working ?? -1)/\(run.after?.executed ?? -1); best iter \(run.bestIter ?? -1); fused \(run.fusedPath ?? "-")")
+                print("iterations recorded: \(run.loss.first?.iter ?? 0) to \(run.loss.last?.iter ?? 0)")
                 break
             }
             guard let ai = client(flag("--ai") ?? "codex", model: flag("--model")) else { die("no ai") }
