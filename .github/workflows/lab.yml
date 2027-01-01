@@ -1,0 +1,14 @@
+name: lab
+on: { push: { branches: ['lab/quantize-engines'] } }
+permissions: { contents: read }
+jobs:
+  engines:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/build_engines.sh > e.log 2>&1; c=$?; tail -12 e.log; git status --short | head; exit $c
+      - run: |
+          curl -fsSL -o s.gguf https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-f16.gguf
+          swift build -c release --product qai 2>&1 | tail -2
+          QAI_RESOURCES=$PWD/Resources .build/release/qai run s.gguf --out w --steps Q8_0,Q4_K_M --budget 16 2>&1 | tail -30
