@@ -1,6 +1,10 @@
+#if QAI_SERVER
+import Foundation   // Server/Shims.swift stands in for Theme and PDFKit
+#else
 import SwiftUI
-import Observation
 import PDFKit
+#endif
+import Observation
 import QuantizeCore
 
 enum AppSection: String, CaseIterable, Identifiable {
@@ -116,7 +120,11 @@ final class AppModel {
     var scenePauses: Bool { didSet { save("scene.pauses", scenePauses) } }
     var scenePulse = Date.distantPast
     var sceneKind: SceneKind { SceneKind(rawValue: scene) ?? .none }
+    #if QAI_SERVER
+    var sceneOn: Bool { sceneKind != .none }   // the web UI draws the scenes itself
+    #else
     var sceneOn: Bool { sceneKind != .none && Engines.sceneLibrary != nil }
+    #endif
     /// A model is computing right now, anywhere in the app.
     var isWorking: Bool { quantize.isRunning || quantize.isPlanning || train.busy || lab.busy || chat.isGenerating || chat.status == .loading || compare.isRunning || agent.running }
 
@@ -141,7 +149,9 @@ final class AppModel {
     private func save(_ k: String, _ v: Any) { UserDefaults.standard.set(v, forKey: k) }
 
     func applyAppearance() {
+        #if !QAI_SERVER
         NSApp?.appearance = appearance == "light" ? NSAppearance(named: .aqua) : (appearance == "dark" ? NSAppearance(named: .darkAqua) : nil)
+        #endif
     }
 
     @ObservationIgnored private var _knowledge: Knowledge?
@@ -172,9 +182,13 @@ final class AppModel {
 
     /// Native confirmation, used when an AI asks for something costly.
     func confirm(_ title: String, _ message: String, _ action: String) -> Bool {
+        #if QAI_SERVER
+        return Wire.confirm(title, message, action)
+        #else
         let a = NSAlert(); a.messageText = title; a.informativeText = message
         a.addButton(withTitle: action); a.addButton(withTitle: "Cancel")
         return a.runModal() == .alertFirstButtonReturn
+        #endif
     }
     @ObservationIgnored private var _train: TrainStore?
     @ObservationIgnored private var _agent: AgentStore?
@@ -239,9 +253,11 @@ final class AppModel {
         _activity?.keepAwake = keepAwake
         _activity?.onFinish = { [weak self] job in
             if job.ok { self?.scenePulse = Date() }
+            #if !QAI_SERVER
             guard let self, self.notifyWhenDone, !NSApp.isActive else { return }
             NSApp.requestUserAttention(.informationalRequest)
             NSSound(named: job.ok ? "Glass" : "Basso")?.play()
+            #endif
         }
         _discover = DiscoverStore(app: self)
         _lab = LabStore(app: self)
@@ -390,6 +406,7 @@ final class AppModel {
         }
     }
 
+    #if !QAI_SERVER   // the desktop app has its own file dialog and then calls quantize.attach
     func pickModel() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -399,6 +416,7 @@ final class AppModel {
         panel.prompt = "Attach"
         return panel.runModal() == .OK ? panel.url : nil
     }
+    #endif
 }
 
 // MARK: - Quantize session

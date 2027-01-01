@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(Metal)
 import Metal
 import simd
+#endif
 
 /// The ambient 3D scenes. Procedural: each one is a few shader functions in Scenes.metal.
 public enum SceneKind: String, CaseIterable, Identifiable, Sendable {
@@ -100,6 +102,7 @@ public struct SceneFrame: Sendable {
     public init() {}
 }
 
+#if canImport(Metal)
 private struct Uniforms {
     var vp = matrix_identity_float4x4
     var eye = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), fwd = SIMD4<Float>()
@@ -420,6 +423,7 @@ public enum ScenePNG {
         guard CGImageDestinationFinalize(d) else { throw QAIError("Could not write the picture.") }
     }
 }
+#endif
 
 /// Lowers the render resolution when frames cost more than their share of GPU time, and raises it again when there is room.
 public struct SceneGovernor: Sendable {

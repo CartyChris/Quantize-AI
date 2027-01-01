@@ -257,7 +257,7 @@ public enum WeightProgrammer {
             run.rounds.append(WSPRound(round: round, why: step.why ?? "", ops: applied, score: b.score, control: b.control, kept: keep))
             let sample = zip(plan.tests, b.replies).filter { !$0.0.passes($0.1) }.prefix(2).map { "“\(String($0.1.prefix(140)))”" }.joined(separator: " ")
             history.append("Round \(round): \(applied.joined(separator: "; ")) → goal \(Int(b.score))%, control \(Int(b.control))% — \(keep ? "KEPT" : "rejected"). Still failing, e.g. \(sample)")
-            emit(.ai(String(format: "Round %d: goal tests %.0f%%, control %.0f%% (%@) — %@.", round, b.score, b.control, b.label, keep ? "kept" : "rejected")))
+            emit(.ai(String(format: "Round %d: goal tests %.0f%%, control %.0f%% ", round, b.score, b.control) + "(\(b.label)) — \(keep ? "kept" : "rejected")."))
             if keep {
                 run.best = b.score; run.bestControl = b.control
                 if let old = bestDir { try? fm.removeItem(at: old) }

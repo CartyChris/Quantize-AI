@@ -54,6 +54,8 @@ scripts/build_engines.sh          # builds llama.cpp tools from source into Reso
 scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.7.0.dmg
 ```
 
+The Windows and Linux app is in [`desktop/`](desktop) (an Electron window on the same engine, `swift build --product qai-server`); `.github/workflows/desktop.yml` shows the whole build.
+
 The release DMG is ad-hoc signed, not notarized. On first launch, right-click the app and choose Open.
 
 ## Notes

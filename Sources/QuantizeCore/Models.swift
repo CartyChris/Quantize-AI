@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
 // MARK: - Hardware
 
@@ -11,6 +14,7 @@ public struct Hardware: Sendable {
     public var ramGB: Double { Double(ramBytes) / 1_073_741_824 }
     public var summary: String { "\(chip) · \(Int(ramGB.rounded())) GB" }
 
+    #if canImport(Darwin)
     private static func sysctlString(_ name: String) -> String? {
         var size = 0
         guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
@@ -33,6 +37,44 @@ public struct Hardware: Sendable {
         let perf = sysctlInt("hw.perflevel0.physicalcpu") ?? cores
         return Hardware(ramBytes: ram, chip: chip, cores: cores, performanceCores: max(1, perf))
     }()
+    #else
+    public static let current: Hardware = {
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        var chip = processorName() ?? "PC"
+        if let gpu = nvidiaGPU() { chip += " + " + gpu }
+        return Hardware(ramBytes: Int64(ProcessInfo.processInfo.physicalMemory), chip: chip, cores: cores, performanceCores: max(1, cores))
+    }()
+
+    private static func processorName() -> String? {
+        #if os(Windows)
+        var buf = [WCHAR](repeating: 0, count: 256)
+        var size = DWORD(buf.count * MemoryLayout<WCHAR>.size)
+        let status = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0".withCString(encodedAs: UTF16.self) { key in
+            "ProcessorNameString".withCString(encodedAs: UTF16.self) { value in
+                RegGetValueW(HKEY_LOCAL_MACHINE, key, value, DWORD(RRF_RT_REG_SZ), nil, &buf, &size)
+            }
+        }
+        return status == 0 ? String(decodingCString: buf, as: UTF16.self).trimmingCharacters(in: .whitespaces) : nil
+        #else
+        let info = (try? String(contentsOfFile: "/proc/cpuinfo", encoding: .utf8)) ?? ""
+        return info.firstMatch(#"model name\s*:\s*([^\n]+)"#)
+        #endif
+    }
+
+    /// The first NVIDIA GPU and its memory, when the driver's nvidia-smi is installed.
+    private static func nvidiaGPU() -> String? {
+        guard let smi = ToolLocator.find("nvidia-smi") else { return nil }
+        let p = Process(), out = Pipe()
+        p.executableURL = smi; p.arguments = ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]
+        p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        let parts = (text.split(whereSeparator: \.isNewline).first ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard p.terminationStatus == 0, parts.count == 2, let mb = Double(parts[1]) else { return nil }
+        return "\(parts[0]) \(Int((mb / 1024).rounded())) GB"
+    }
+    #endif
 }
 
 // MARK: - Source model

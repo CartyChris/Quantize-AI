@@ -20,6 +20,7 @@ Runs that survive being interrupted, faster steps, and results that say how sure
 - **Fixed: building from source.** The app builds with Xcode 16 as well as 26, `build_engines.sh` no longer stops at a llama.cpp commit that has disappeared, and `build_app.sh` no longer quits without a word when nothing needed compiling.
 - **Command line:** `qai run` keeps finished steps too. `--fresh` makes them all again and `--chunks N` sets how much text is measured. `qai selftest` has more checks.
 - **Every change is now built and checked on a Mac by GitHub** (`.github/workflows/ci.yml`).
+- **The Windows and Linux app joins the main code.** The desktop app that lived on the `cross-platform` branch (all screens, chat, weight search, the 3D backgrounds, and llama.cpp bundled with Vulkan) is now in `desktop/` and `Sources/Server`, built and tested by GitHub on both systems (`.github/workflows/desktop.yml`). It offers what it had there; the new 1.7.0 screens are on the Mac first.
 
 ## 1.6.1
 

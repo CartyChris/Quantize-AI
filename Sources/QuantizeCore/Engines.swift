@@ -60,11 +60,14 @@ public enum Engines {
         dirs.append((ToolLocator.home.appendingPathComponent(".unsloth/llama.cpp/build/bin"), "Unsloth Studio llama.cpp"))
         dirs.append((URL(fileURLWithPath: "/opt/homebrew/bin"), "Homebrew llama.cpp"))
         dirs.append((URL(fileURLWithPath: "/usr/local/bin"), "System llama.cpp"))
+        #if !os(macOS)
+        if let found = ToolLocator.find("llama-quantize") { dirs.append((found.deletingLastPathComponent(), "llama.cpp on PATH")) }
+        #endif
         for (dir, origin) in dirs {
-            let q = dir.appendingPathComponent("llama-quantize")
+            let q = dir.appendingPathComponent(Platform.exe("llama-quantize"))
             guard fm.isExecutableFile(atPath: q.path) else { continue }
             func opt(_ n: String) -> URL? {
-                let u = dir.appendingPathComponent(n)
+                let u = dir.appendingPathComponent(Platform.exe(n))
                 return fm.isExecutableFile(atPath: u.path) ? u : nil
             }
             return LlamaTools(quantize: q, server: opt("llama-server"), imatrix: opt("llama-imatrix"), perplexity: opt("llama-perplexity"), origin: origin)
@@ -85,9 +88,9 @@ public enum Engines {
         if !refresh, let c = cachedMLX() { return c }
         var candidates: [(URL, String)] = []
         if let c = customPython, !c.isEmpty { candidates.append((URL(fileURLWithPath: (c as NSString).expandingTildeInPath), "Custom Python")) }
-        candidates.append((ownVenv.appendingPathComponent("bin/python"), "Quantize AI runtime"))
-        candidates.append((ToolLocator.home.appendingPathComponent(".unsloth/studio/unsloth_studio/bin/python"), "Unsloth Studio runtime"))
-        for name in ["python3.13", "python3.12", "python3.11", "python3"] {
+        candidates.append((Platform.venvPython(ownVenv), "Quantize AI runtime"))
+        candidates.append((Platform.venvPython(ToolLocator.home.appendingPathComponent(".unsloth/studio/unsloth_studio")), "Unsloth Studio runtime"))
+        for name in ["python3.13", "python3.12", "python3.11", "python3", "python"] {
             if let u = ToolLocator.find(name) { candidates.append((u, "System Python")) }
         }
         for (py, origin) in candidates where FileManager.default.isExecutableFile(atPath: py.path) {
@@ -108,8 +111,8 @@ public enum Engines {
     public static func installMLX(torch: Bool = false, onLine: @escaping @Sendable (String) -> Void) async throws -> MLXRuntime {
         let fm = FileManager.default
         let venv = ownVenv
-        let uv = [resources?.appendingPathComponent("bin/uv"), ToolLocator.find("uv")].compactMap { $0 }.first { fm.isExecutableFile(atPath: $0.path) }
-        let py = venv.appendingPathComponent("bin/python")
+        let uv = [resources?.appendingPathComponent(Platform.exe("bin/uv")), ToolLocator.find("uv")].compactMap { $0 }.first { fm.isExecutableFile(atPath: $0.path) }
+        let py = Platform.venvPython(venv)
         if let uv {
             onLine("Creating Python environment with uv…")
             let a = try await ProcessRunner.run(uv, args: ["venv", "--python", "3.12", "--allow-existing", venv.path]) { l, _ in onLine(l) }

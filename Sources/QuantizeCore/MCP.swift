@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// A Model Context Protocol server the person has added. Its tools join the agent's own.
 public struct MCPServerConfig: Codable, Identifiable, Equatable, Sendable {
@@ -137,7 +140,7 @@ public final class MCPClient: @unchecked Sendable {
     public func stop() {
         stdout.fileHandleForReading.readabilityHandler = nil; stderr.fileHandleForReading.readabilityHandler = nil
         process.terminationHandler = nil
-        if process.isRunning { process.terminate(); let p = process; DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } } }
+        if process.isRunning { process.terminate(); let p = process; DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { Platform.forceKill(p) } } }
         fail("Stopped.")
     }
 

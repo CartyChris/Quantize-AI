@@ -1,4 +1,8 @@
+#if QAI_SERVER
+import Foundation
+#else
 import SwiftUI
+#endif
 import Observation
 import QuantizeCore
 

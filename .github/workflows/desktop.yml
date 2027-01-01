@@ -1,0 +1,111 @@
+name: desktop
+
+on:
+  push:
+    branches: [main, cross-platform]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: SwiftyLab/setup-swift@v1
+        with:
+          swift-version: "6.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libxml2-dev bubblewrap
+      - name: Build engine
+        run: |
+          swift build -c release --static-swift-stdlib --product qai-server
+          swift build -c release --static-swift-stdlib --product qai
+      - name: Smoke test
+        run: node desktop/test/smoke.js .build/release/qai-server
+      - name: Bundle engine
+        run: |
+          mkdir -p desktop/engine
+          cp .build/release/qai-server .build/release/qai desktop/engine/
+          strip desktop/engine/qai-server desktop/engine/qai
+      - name: Fetch llama.cpp
+        run: node desktop/fetch-llama.js
+      - name: Package
+        working-directory: desktop
+        run: |
+          npm install
+          npx electron-builder --linux AppImage deb --publish never
+      - name: Run the bundled llama.cpp
+        run: |
+          out=$(env -i desktop/dist/linux-unpacked/resources/llama-bin/llama-quantize --help 2>&1) || true
+          echo "$out" | head -20
+          echo "$out" | grep -qi usage
+          test -f desktop/dist/linux-unpacked/resources/llama-bin/LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantize-ai-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: SwiftyLab/setup-swift@v1
+        with:
+          swift-version: "6.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build engine
+        run: |
+          swift build -c release --product qai-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          swift build -c release --product qai
+      - name: Smoke test
+        run: node desktop/test/smoke.js .build/release/qai-server.exe
+      - name: Bundle engine and Swift runtime
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force desktop/engine | Out-Null
+          Copy-Item .build/release/qai-server.exe, .build/release/qai.exe desktop/engine
+          $runtime = Split-Path (Get-Command swiftCore.dll).Source
+          Copy-Item "$runtime\*.dll" desktop/engine
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') { Copy-Item "$env:SystemRoot\System32\$dll" desktop/engine }
+          # The bundled folder must be enough on its own: run it with nothing else on the path.
+          $env:PATH = "$env:SystemRoot\System32"
+          & "$env:ProgramFiles\nodejs\node.exe" desktop/test/smoke.js desktop/engine/qai-server.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Fetch llama.cpp
+        run: |
+          node desktop/fetch-llama.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') { Copy-Item "$env:SystemRoot\System32\$dll" desktop/llama-bin }
+      - name: Package
+        working-directory: desktop
+        run: |
+          npm install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npx electron-builder --win nsis --publish never
+      - name: Run the bundled llama.cpp
+        run: |
+          $env:PATH = "$env:SystemRoot\System32"
+          $dir = 'desktop/dist/win-unpacked/resources/llama-bin'
+          $out = & "$dir/llama-quantize.exe" --help 2>&1 | Out-String
+          Write-Output $out
+          if ($out -notmatch 'usage' -or -not (Test-Path "$dir/LICENSE")) { exit 1 }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantize-ai-windows
+          path: desktop/dist/*.exe
+          if-no-files-found: error

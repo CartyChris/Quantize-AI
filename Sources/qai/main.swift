@@ -275,6 +275,7 @@ Task {
                 let st = try await LabEngine.stats(model: m.url)
                 print("stats: \(st.count); e.g. \(st[min(3, st.count - 1)])")
             }
+#if canImport(Metal)
         case "scenes": // scenes <outdir> [--only a,b] [--w 1600 --h 1000] [--t 12] [--light] [--dim 0] [--energy 0] [--pulse s] [--themed]
             let dir = URL(fileURLWithPath: args.count > 1 ? args[1] : "."); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             guard let r = SceneRenderer(library: Engines.sceneLibrary) else { die("no GPU or Scenes.metallib") }
@@ -305,6 +306,7 @@ Task {
                 try ScenePNG.write(px, w, h, to: dir.appendingPathComponent(name))
                 print(String(format: "%-8@ %6.2f ms GPU median  (wall %.0f ms)  %@", s.rawValue as NSString, ms, Date().timeIntervalSince(t0) * 1000, name))
             }
+#endif
         case "gym": // gym <model> --brain DIR --out DIR [--teacher claudeCode] [--rounds 2] [--tasks 24] [--samples 4] [--pref orpo|dpo|off] [--exam-only] [--limit N]
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let brain = Brain(root: URL(fileURLWithPath: flag("--brain") ?? "./Brain"))
@@ -327,7 +329,7 @@ Task {
                 case .stage(let s): print(ts + "== " + s)
                 case .ai(let s): print(ts + "AI: " + s)
                 case .log(let s): print(ts + "   " + s.prefix(300))
-                case .eval(let s, let phase): print(ts + String(format: "EXAM %@: %d/%d = %.1f%%  tests %.1f%%", phase, s.working, s.items.count, s.score, s.testShare ?? -1) + "  by skill: " + Dictionary(grouping: s.items, by: \.skill).map { "\($0.key) \($0.value.filter { $0.passed == true }.count)/\($0.value.count)" }.sorted().joined(separator: ", "))
+                case .eval(let s, let phase): print(ts + "EXAM \(phase): " + String(format: "%d/%d = %.1f%%  tests %.1f%%", s.working, s.items.count, s.score, s.testShare ?? -1) + "  by skill: " + Dictionary(grouping: s.items, by: \.skill).map { "\($0.key) \($0.value.filter { $0.passed == true }.count)/\($0.value.count)" }.sorted().joined(separator: ", "))
                 case .progress(_, let s): if has("--verbose") { print(ts + "   " + s) }
                 default: break
                 }
@@ -341,7 +343,7 @@ Task {
                 break
             }
             let run = try await CodeGym.run(student: m, teachers: teachers, brain: brain, dataset: ds, config: cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "./out"), budgetGB: Double(flag("--budget") ?? "") ?? 20, emit: emit)
-            print(String(format: "RESULT exam %.1f%% -> %.1f%%  fused: %@", run.baseline?.score ?? 0, run.after?.score ?? 0, run.fusedPath ?? "none"))
+            print(String(format: "RESULT exam %.1f%% -> %.1f%%  fused: ", run.baseline?.score ?? 0, run.after?.score ?? 0) + (run.fusedPath ?? "none"))
             for g in run.gym ?? [] { print("round \(g.round): tasks \(g.tasks) attempts \(g.passedAttempts)/\(g.attempts) self \(g.selfSolved) teacher \(g.teacherSolved) unsolved \(g.unsolved) examples \(g.examples) pairs \(g.pairs) examSFT \(g.examSFT.map { String(format: "%.1f", $0) } ?? "-") examPref \(g.examPrefs.map { String(format: "%.1f", $0) } ?? "-") kept \(g.kept) \(g.note)") }
         case "wsp": // wsp <model> --goal "..." [--rounds 3] [--ai claudeCode] [--out DIR]
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
@@ -351,7 +353,7 @@ Task {
                 let ts = String(format: "[%5.0fs] ", Date().timeIntervalSince(t0))
                 switch e { case .stage(let s): print(ts + "== " + s); case .ai(let s): print(ts + "AI: " + s); case .log(let s): print(ts + "   " + s.prefix(300)); default: break }
             }
-            print(String(format: "RESULT goal %.0f%% -> %.0f%%, control %.0f%% -> %.0f%%, saved: %@", run.baseline, run.best, run.baselineControl, run.bestControl, run.outputPath ?? "nothing kept"))
+            print(String(format: "RESULT goal %.0f%% -> %.0f%%, control %.0f%% -> %.0f%%, saved: ", run.baseline, run.best, run.baselineControl, run.bestControl) + (run.outputPath ?? "nothing kept"))
             for r in run.rounds { print("round \(r.round) goal \(Int(r.score))% control \(Int(r.control))% kept \(r.kept): \(r.ops.joined(separator: "; "))\n   why: \(r.why)") }
         case "explain": // explain <model> "question" [--ai codex] [--steps 12] [--tensor NAME] : ask an AI about a model's weights
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
@@ -444,7 +446,8 @@ Task {
         case "trainplan": // trainplan <model> [--budget 20] : the memory plan the Code Gym will use
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let (c, e) = TrainPlan.fitted(model: m, config: GymConfig().train, budgetGB: Double(flag("--budget") ?? "") ?? 20)
-            print(String(format: "%@: %.1fB params, %.1f GB weights for training; total %.1f GB; fits %@; QLoRA %@; batch %d, seq %d — %@", m.name, Double(m.paramCount) / 1e9, e.weightsGB, e.totalGB, e.fits ? "yes" : "no", e.needsQLoRA ? "yes" : "no", c.batchSize, c.maxSeqLength, e.advice))
+            print("\(m.name): " + String(format: "%.1fB params, %.1f GB weights for training; total %.1f GB; ", Double(m.paramCount) / 1e9, e.weightsGB, e.totalGB) + "fits \(e.fits ? "yes" : "no"); QLoRA \(e.needsQLoRA ? "yes" : "no"); batch \(c.batchSize), seq \(c.maxSeqLength) — \(e.advice)")
+#if canImport(Metal)
         case "sceneload": // sceneload <scene> <fps> <seconds> [--w --h --detail] : keep the GPU as busy as the app's backdrop would
             guard let r = SceneRenderer(library: Engines.sceneLibrary), let k = SceneKind(rawValue: args[1]), let fps = Double(args[2]), let secs = Double(args[3]) else { die("bad arguments") }
             let end = Date().addingTimeInterval(secs); var n = 0, ms = 0.0
@@ -454,6 +457,7 @@ Task {
                 let left = 1 / fps - Date().timeIntervalSince(t0); if left > 0 { try await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
             }
             print(String(format: "%d frames, %.1f fps, %.2f ms GPU each", n, Double(n) / secs, ms / Double(n)))
+#endif
         case "mcp": // mcp <command> [args…] -- tool json …
             let cut = args.firstIndex(of: "--") ?? args.count
             let c = MCPClient(MCPServerConfig(name: "test", command: args[1], args: Array(args[2..<cut])))

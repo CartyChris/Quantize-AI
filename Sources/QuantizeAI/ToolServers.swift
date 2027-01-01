@@ -1,4 +1,9 @@
+#if QAI_SERVER
+import Foundation
+import Observation
+#else
 import SwiftUI
+#endif
 import QuantizeCore
 
 // MARK: - MCP servers
@@ -73,6 +78,7 @@ final class ToolServerStore {
     }
 }
 
+#if !QAI_SERVER
 struct ToolServerSettings: View {
     @Environment(AppModel.self) private var app
     @State private var name = ""
@@ -160,3 +166,4 @@ enum SignIn {
         } catch { app.flash("Could not open Terminal") }
     }
 }
+#endif
