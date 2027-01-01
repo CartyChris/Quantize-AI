@@ -183,19 +183,28 @@ struct Wrap: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
-        let r = rows(width, subviews)
-        let widest = r.map { row in row.reduce(CGFloat(0)) { $0 + $1.1.width } + spacing * CGFloat(max(0, row.count - 1)) }.max() ?? 0
-        let tall = r.reduce(CGFloat(0)) { $0 + ($1.map(\.1.height).max() ?? 0) } + line * CGFloat(max(0, r.count - 1))
+        var widest: CGFloat = 0, tall: CGFloat = 0
+        for (n, row) in rows(width, subviews).enumerated() {
+            var w: CGFloat = 0, h: CGFloat = 0
+            for (k, item) in row.enumerated() {
+                w += item.1.width + (k > 0 ? spacing : 0)
+                h = max(h, item.1.height)
+            }
+            widest = max(widest, w)
+            tall += h + (n > 0 ? line : 0)
+        }
         return CGSize(width: width.isFinite ? min(width, widest) : widest, height: tall)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(bounds.width, subviews) {
-            let h = row.map(\.1.height).max() ?? 0
-            var x = bounds.minX
+            var h: CGFloat = 0
+            for item in row { h = max(h, item.1.height) }
+            var x: CGFloat = bounds.minX
             for (i, s) in row {
-                subviews[i].place(at: CGPoint(x: x, y: y + (h - s.height) / 2), proposal: ProposedViewSize(s))
+                let top: CGFloat = y + (h - s.height) / 2
+                subviews[i].place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(s))
                 x += s.width + spacing
             }
             y += h + line
