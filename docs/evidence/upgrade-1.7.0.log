@@ -87,3 +87,10 @@ D5CC5E86 done 1400826B None [31, 32, 33] [79, 80] 78
 Tried and left out: asking the capability questions three at a time (Qwen2.5-0.5B-Instruct Q4_K_M, four questions, processor)
 one at a time     55, 59, 61 tokens per second in all
 three at a time   60, 59, 68 tokens per second in all, and answers repeated less exactly from run to run
+
+App killed with SIGKILL mid-ladder, opened again, unfinished run continued (launch argument --resume, the same call as the Continue button)
+window 1000x680: finished in 40.2 s, Q8_0 kept, Q4_K_M and the report made
+window 1000x640: finished in 44.6 s, Q8_0 kept, Q4_K_M and the report made
+window 1240x760: finished in 42.7 s, Q8_0 kept, Q4_K_M and the report made
+window 1100x700: Q8_0 kept, Q4_K_M made, still on its last check when the picture was taken
+Q5_K_M was written but not yet measured when the app was killed, so it was made again.

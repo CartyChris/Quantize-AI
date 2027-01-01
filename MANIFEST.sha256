@@ -192,7 +192,7 @@ ea0b1291de96bf7b3b3858aba744dde0ad91db88f37d671d8918c8ea941d52c5  ./docs/evidenc
 e134586206c2ab4b6f3d6e487a0d8d156beccdd4f2b971cfc0919b8a6b8e05f2  ./docs/evidence/search-1.6.0.log
 a06956d729b334974d90960e8ce0b24d851c7983a870c0229f14f128e8241a9b  ./docs/evidence/selftest.log
 f714daa1313c895b914f5f899ae5d48a8a4f7e4afe8bd340f4454657d3bccbdd  ./docs/evidence/teacher-written-exam.json
-e5f822a72fde550d25de20264c5fd75ca580c6ff45b643afc8b4ef90b37f79f6  ./docs/evidence/upgrade-1.7.0.log
+6ccd52fff4ed6077c6eabca828749ec2f124e2a5033304d8f9844b94cf1a1e42  ./docs/evidence/upgrade-1.7.0.log
 f53831096fda84d7dac6f72be85a7b4533cbe549119123d43d7d32f3b6e8054b  ./docs/evidence/weight-program-run.log
 bbb2a94f692402350d162413ec2e1a15aca6e2859b71fdf1e128a8c4f2fe6f01  ./docs/evidence/weight-program-run2-strength-sweep.log
 7eb376d3dedaf0cfdf84355d35b2417457b1383cae000fa9a9edc0427a017241  ./docs/evidence/weight-program-run3-codex.log
