@@ -1,0 +1,11 @@
+name: lab
+on: { push: { branches: ['lab/quantize-train'] } }
+permissions: { contents: read }
+jobs:
+  train:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv ~/venv && ~/venv/bin/pip install -q mlx-lm numpy huggingface_hub
+      - run: lab/train.sh
