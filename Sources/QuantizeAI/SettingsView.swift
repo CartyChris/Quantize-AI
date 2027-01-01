@@ -296,6 +296,7 @@ struct RolesSettings: View {
             Section("Activity box") {
                 Toggle("Show the floating activity box", isOn: $app.hudEnabled)
                 Toggle("Bounce the Dock icon and play a sound when a task finishes in the background", isOn: $app.notifyWhenDone)
+                Toggle("Keep the Mac awake while a task is running (the display can still turn off)", isOn: $app.keepAwake)
             }
         }.formStyle(.grouped)
     }

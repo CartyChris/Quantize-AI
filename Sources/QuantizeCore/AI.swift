@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Security)
 import Security
+#endif
 
 // MARK: - Provider configuration
 
@@ -117,6 +122,7 @@ public struct AIProviderConfig: Codable, Hashable, Identifiable, Sendable {
 public enum KeychainStore {
     private static let service = "ai.quantize.app.providers"
 
+    #if canImport(Security)
     public static func set(_ value: String, for account: String) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         SecItemDelete(base as CFDictionary)
@@ -135,6 +141,10 @@ public enum KeychainStore {
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
         return String(data: d, encoding: .utf8)
     }
+    #else
+    public static func set(_ value: String, for account: String) { SecretsFile.set(value, for: account) }
+    public static func get(_ account: String) -> String? { SecretsFile.read()[account] }
+    #endif
 }
 
 // MARK: - Client
@@ -301,15 +311,29 @@ public struct AIClient: Sendable {
         let promptFile = dir.appendingPathComponent("prompt.txt")
         try full.write(to: promptFile, atomically: true, encoding: .utf8)
         let usesPlaceholder = template.contains("{prompt}") || template.contains("{prompt_file}")
+        // Windows runs the template in PowerShell, whose variables are not parsed again (cmd's %VAR% would be).
+        #if os(Windows)
+        let vars = ("$env:QAI_PROMPT_FILE", "$env:QAI_PROMPT")
+        let shell = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+        let flags = ["-NoProfile", "-NonInteractive", "-Command"]
+        #else
+        let vars = ("\"$QAI_PROMPT_FILE\"", "\"$QAI_PROMPT\"")
+        #if os(macOS)
+        let shell = URL(fileURLWithPath: "/bin/zsh")
+        #else
+        let shell = URL(fileURLWithPath: "/bin/sh")
+        #endif
+        let flags = ["-c"]
+        #endif
         let command = template
-            .replacingOccurrences(of: "{prompt_file}", with: "\"$QAI_PROMPT_FILE\"")
-            .replacingOccurrences(of: "{prompt}", with: "\"$QAI_PROMPT\"")
+            .replacingOccurrences(of: "{prompt_file}", with: vars.0)
+            .replacingOccurrences(of: "{prompt}", with: vars.1)
         let handle = ProcessHandle()
         let limit = timeout
         let watchdog = Task { try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000)); if !Task.isCancelled { handle.cancel() } }
         defer { watchdog.cancel() }
         let env = ToolLocator.environment(extra: ["QAI_PROMPT": full, "QAI_PROMPT_FILE": promptFile.path])
-        let r = try await ProcessRunner.run(URL(fileURLWithPath: "/bin/zsh"), args: ["-c", command], env: env, cwd: dir, stdin: usesPlaceholder ? nil : full, handle: handle)
+        let r = try await ProcessRunner.run(shell, args: flags + [command], env: env, cwd: dir, stdin: usesPlaceholder ? nil : full, handle: handle)
         guard r.exitCode == 0 else {
             throw QAIError("Custom CLI failed (exit \(r.exitCode)). \(String((r.stderr.isEmpty ? r.stdout : r.stderr).suffix(400)))")
         }
@@ -463,7 +487,7 @@ public enum AIPrompts {
 
     static func catalogText(_ format: ModelFormat) -> String {
         QuantCatalog.options(for: format).map {
-            String(format: "- %@ (~%.2f bpw%@): %@", $0.key, $0.bpw, $0.needsImatrix ? ", needs imatrix" : "", $0.blurb)
+            "- \($0.key) (~\(String(format: "%.2f", $0.bpw)) bpw\($0.needsImatrix ? ", needs imatrix" : "")): \($0.blurb)"
         }.joined(separator: "\n")
     }
 

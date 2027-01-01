@@ -1,4 +1,9 @@
+#if QAI_SERVER
+import Foundation
+import Observation
+#else
 import SwiftUI
+#endif
 import QuantizeCore
 
 // MARK: - NVIDIA: run CUDA work on the user's own GPU machine
@@ -180,6 +185,7 @@ final class NvidiaStore {
     }
 }
 
+#if !QAI_SERVER
 struct NvidiaView: View {
     @Environment(AppModel.self) private var app
 
@@ -311,3 +317,4 @@ struct NvidiaView: View {
         }
     }
 }
+#endif

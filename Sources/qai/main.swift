@@ -5,7 +5,7 @@ import QuantizeCore
 // usage:
 //   qai inspect <path>
 //   qai plan <path> [--budget 24] [--ai claudeCode|codex|...]
-//   qai run <path> --out <dir> [--steps Q8_0,Q4_K_M] [--budget 24] [--format gguf|mlx] [--ai kind] [--no-probes] [--no-quality] [--no-imatrix]
+//   qai run <path> --out <dir> [--steps Q8_0,Q4_K_M] [--budget 24] [--format gguf|mlx] [--ai kind] [--no-probes] [--no-quality] [--no-imatrix] [--fresh] [--chunks 6]
 //   qai ai <kind> [model]
 //   qai chat <modelpath> <prompt>
 //   qai library <outputRoot>
@@ -27,6 +27,7 @@ func client(_ kind: String?, model: String? = nil) -> AIClient? {
 guard let cmd = args.first else { die("usage: qai inspect|plan|run|ai|chat|library|search …") }
 
 let sem = DispatchSemaphore(value: 0)
+KeepAwake.shared.begin("qai \(cmd)")   // released when the process ends
 Task {
     do {
         switch cmd {
@@ -35,6 +36,7 @@ Task {
             print(m.plannerCard)
             print("kv_bytes_per_token: \(m.kvBytesPerToken)  chat_template: \(m.hasChatTemplate)  details: \(m.details.count) rows")
             print("clean_base_name: \(Pipeline.cleanBaseName(m))")
+            if let p = m.problem { print("problem: \(p)") }
         case "plan":
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let budget = Double(flag("--budget") ?? "") ?? Hardware.current.ramGB
@@ -62,6 +64,8 @@ Task {
             opts.measureQuality = !has("--no-quality")
             opts.useImatrix = !has("--no-imatrix")
             opts.aiCalibration = has("--ai-calibration")
+            opts.reuse = !has("--fresh")   // by default, steps an earlier run finished are kept
+            if let n = flag("--chunks").flatMap(Int.init) { opts.evalChunks = max(1, n) }
             var ladder = Planner.defaultLadder(for: m, target: opts.targetFormat, budgetGB: budget, context: 8192)
             if let wanted = flag("--steps")?.split(separator: ",").map(String.init) {
                 for i in ladder.indices { ladder[i].enabled = wanted.contains { $0.caseInsensitiveCompare(ladder[i].label) == .orderedSame } }
@@ -85,7 +89,7 @@ Task {
             for r in report.results where r.state != .skipped || r.note != nil {
                 if let m = r.metrics {
                     func f(_ v: Double?, _ fmt: String) -> String { v.map { String(format: fmt, $0) } ?? "-" }
-                    print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) bpw=\(f(m.bpw, "%.2f")) fit=\(m.fit?.rawValue ?? "-") top1=\(f(m.top1, "%.1f")) kld=\(f(m.kld, "%.5f")) ppl=\(f(m.perplexity, "%.2f")) tps=\(f(m.tokensPerSecond, "%.0f")) ai=\(f(m.aiScore, "%.0f")) \(m.aiVerdict ?? "") t=\(f(m.quantSeconds, "%.1fs"))\(m.isReference ? " [ref]" : "")\(m.retried ? " [retried]" : "")")
+                    print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) bpw=\(f(m.bpw, "%.2f")) fit=\(m.fit?.rawValue ?? "-") top1=\(f(m.top1, "%.1f")) kld=\(f(m.kld, "%.5f")) ppl=\(f(m.perplexity, "%.2f")) tps=\(f(m.tokensPerSecond, "%.0f")) ai=\(f(m.aiScore, "%.0f")) \(m.aiVerdict ?? "") t=\(f(m.quantSeconds, "%.1fs"))\(m.isReference ? " [ref]" : "")\(m.retried ? " [retried]" : "")\(m.reused == true ? " [kept]" : "")\(m.top1Margin.map { String(format: " ±%.1f", $0) } ?? "")")
                     if has("--show-probes") { for a in m.probes { print("     • [\(a.category)] \(a.answer.prefix(110).replacingOccurrences(of: "\n", with: " ⏎ "))") } }
                 } else {
                     print("\(r.step.label.padding(toLength: 10, withPad: " ", startingAt: 0)) \(r.state.rawValue) \(r.note ?? "")")
@@ -118,6 +122,7 @@ Task {
             for m in models { print("\(m.origin.rawValue.padding(toLength: 13, withPad: " ", startingAt: 0)) \(m.format.rawValue.padding(toLength: 5, withPad: " ", startingAt: 0)) \(Fmt.bytes(m.sizeBytes).padding(toLength: 9, withPad: " ", startingAt: 0)) \(m.quant.padding(toLength: 8, withPad: " ", startingAt: 0)) \(m.name)  [\(m.group)]") }
         case "teach":
             // qai teach <modelFolder> --brain <dir> --goal "..." [--train 6] [--eval 3] [--iters 40] [--ai codex] [--coach]
+            // qai teach <modelFolder> --brain <dir> --out <dir> --ai none [--iters 200] [--no-eval] [--continue]   trains without a teacher; --continue carries on the last unfinished run
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let brain = Brain(root: URL(fileURLWithPath: flag("--brain") ?? "/tmp/qai-brain"))
             let emit: @Sendable (TrainEvent) -> Void = { e in
@@ -133,9 +138,22 @@ Task {
                 }
             }
             if flag("--ai") == "none" {
+                if brain.datasets().isEmpty {   // sums, so the training path can be tried without a teacher
+                    let info = brain.createDataset(name: "Sums", goal: "Add two numbers.", teacher: "none")
+                    for i in 0..<24 { brain.append(Trace(skill: "sums", prompt: "What is \(i) + \(i * 3)?", answer: "\(i) + \(i * 3) = \(i * 4)", split: i % 6 == 5 ? "eval" : "train"), to: info.id) }
+                }
+                Trainer.markInterrupted(brain)
+                // Only a run of this very model: its checkpoint does not fit another one.
+                let here = m.url.resolvingSymlinksInPath().path
+                let before = has("--continue") ? brain.runs().first { $0.canContinue && URL(fileURLWithPath: $0.modelPath).resolvingSymlinksInPath().path == here } : nil
+                if has("--continue"), before == nil { die("There is no unfinished run of this model with a saved checkpoint.") }
+                guard let data = brain.datasets().first(where: { before == nil || $0.id == before!.dataset }) else { die("The dataset “\(before?.dataset ?? "")” no longer exists, so this run can't continue.") }
+                if let b = before { print("continuing run \(b.id) (\(b.status)) from iteration \(b.checkpointIter ?? 0) of \(b.config.iters)") }
                 var cfg = TrainConfig(); cfg.iters = Int(flag("--iters") ?? "200")!; cfg.autoIters = false; cfg.numLayers = m.layerCount; cfg.batchSize = 4; cfg.learningRate = 2e-4
-                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: brain.datasets().first!, config: cfg, outputRoot: URL(fileURLWithPath: flag("--out")!), emit: emit)
+                cfg.evaluate = !has("--no-eval"); cfg.fuse = !has("--no-fuse")
+                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: data, config: before?.config ?? cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "/tmp/qai-out"), continuing: before, emit: emit)
                 print("no-AI run: loss \(run.loss.first?.loss ?? 0) → \(run.loss.last?.loss ?? 0); working programs \(run.baseline?.working ?? -1)/\(run.baseline?.executed ?? -1) → \(run.after?.working ?? -1)/\(run.after?.executed ?? -1); best iter \(run.bestIter ?? -1); fused \(run.fusedPath ?? "-")")
+                print("iterations recorded: \(run.loss.first?.iter ?? 0) to \(run.loss.last?.iter ?? 0)")
                 break
             }
             guard let ai = client(flag("--ai") ?? "codex", model: flag("--model")) else { die("no ai") }
@@ -257,6 +275,7 @@ Task {
                 let st = try await LabEngine.stats(model: m.url)
                 print("stats: \(st.count); e.g. \(st[min(3, st.count - 1)])")
             }
+#if canImport(Metal)
         case "scenes": // scenes <outdir> [--only a,b] [--w 1600 --h 1000] [--t 12] [--light] [--dim 0] [--energy 0] [--pulse s] [--themed]
             let dir = URL(fileURLWithPath: args.count > 1 ? args[1] : "."); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             guard let r = SceneRenderer(library: Engines.sceneLibrary) else { die("no GPU or Scenes.metallib") }
@@ -287,6 +306,7 @@ Task {
                 try ScenePNG.write(px, w, h, to: dir.appendingPathComponent(name))
                 print(String(format: "%-8@ %6.2f ms GPU median  (wall %.0f ms)  %@", s.rawValue as NSString, ms, Date().timeIntervalSince(t0) * 1000, name))
             }
+#endif
         case "gym": // gym <model> --brain DIR --out DIR [--teacher claudeCode] [--rounds 2] [--tasks 24] [--samples 4] [--pref orpo|dpo|off] [--exam-only] [--limit N]
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let brain = Brain(root: URL(fileURLWithPath: flag("--brain") ?? "./Brain"))
@@ -309,7 +329,7 @@ Task {
                 case .stage(let s): print(ts + "== " + s)
                 case .ai(let s): print(ts + "AI: " + s)
                 case .log(let s): print(ts + "   " + s.prefix(300))
-                case .eval(let s, let phase): print(ts + String(format: "EXAM %@: %d/%d = %.1f%%  tests %.1f%%", phase, s.working, s.items.count, s.score, s.testShare ?? -1) + "  by skill: " + Dictionary(grouping: s.items, by: \.skill).map { "\($0.key) \($0.value.filter { $0.passed == true }.count)/\($0.value.count)" }.sorted().joined(separator: ", "))
+                case .eval(let s, let phase): print(ts + "EXAM \(phase): " + String(format: "%d/%d = %.1f%%  tests %.1f%%", s.working, s.items.count, s.score, s.testShare ?? -1) + "  by skill: " + Dictionary(grouping: s.items, by: \.skill).map { "\($0.key) \($0.value.filter { $0.passed == true }.count)/\($0.value.count)" }.sorted().joined(separator: ", "))
                 case .progress(_, let s): if has("--verbose") { print(ts + "   " + s) }
                 default: break
                 }
@@ -323,7 +343,7 @@ Task {
                 break
             }
             let run = try await CodeGym.run(student: m, teachers: teachers, brain: brain, dataset: ds, config: cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "./out"), budgetGB: Double(flag("--budget") ?? "") ?? 20, emit: emit)
-            print(String(format: "RESULT exam %.1f%% -> %.1f%%  fused: %@", run.baseline?.score ?? 0, run.after?.score ?? 0, run.fusedPath ?? "none"))
+            print(String(format: "RESULT exam %.1f%% -> %.1f%%  fused: ", run.baseline?.score ?? 0, run.after?.score ?? 0) + (run.fusedPath ?? "none"))
             for g in run.gym ?? [] { print("round \(g.round): tasks \(g.tasks) attempts \(g.passedAttempts)/\(g.attempts) self \(g.selfSolved) teacher \(g.teacherSolved) unsolved \(g.unsolved) examples \(g.examples) pairs \(g.pairs) examSFT \(g.examSFT.map { String(format: "%.1f", $0) } ?? "-") examPref \(g.examPrefs.map { String(format: "%.1f", $0) } ?? "-") kept \(g.kept) \(g.note)") }
         case "wsp": // wsp <model> --goal "..." [--rounds 3] [--ai claudeCode] [--out DIR]
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
@@ -333,7 +353,7 @@ Task {
                 let ts = String(format: "[%5.0fs] ", Date().timeIntervalSince(t0))
                 switch e { case .stage(let s): print(ts + "== " + s); case .ai(let s): print(ts + "AI: " + s); case .log(let s): print(ts + "   " + s.prefix(300)); default: break }
             }
-            print(String(format: "RESULT goal %.0f%% -> %.0f%%, control %.0f%% -> %.0f%%, saved: %@", run.baseline, run.best, run.baselineControl, run.bestControl, run.outputPath ?? "nothing kept"))
+            print(String(format: "RESULT goal %.0f%% -> %.0f%%, control %.0f%% -> %.0f%%, saved: ", run.baseline, run.best, run.baselineControl, run.bestControl) + (run.outputPath ?? "nothing kept"))
             for r in run.rounds { print("round \(r.round) goal \(Int(r.score))% control \(Int(r.control))% kept \(r.kept): \(r.ops.joined(separator: "; "))\n   why: \(r.why)") }
         case "explain": // explain <model> "question" [--ai codex] [--steps 12] [--tensor NAME] : ask an AI about a model's weights
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
@@ -397,6 +417,7 @@ Task {
                 ("nvidia: a Hugging Face name is accepted, a GGUF is refused", NvidiaKit.problem(with: "Qwen/Qwen2.5-7B-Instruct") == nil && NvidiaKit.problem(with: "/x/model.gguf") != nil),
                 ("error-cascade quiet at 1", !(await run(["ok answer here"], errors: 1)).contains("error-cascade")),
             ]
+            checks += SelfChecks.run()
             // Search: a stubbed AI searches once, then cites one real hit and one that does not exist.
             var turn = 0, sent = ""
             let asked = try? await WeightSearch.ask(question: "where is par?", by: "stub", complete: { _, prompt in
@@ -425,7 +446,8 @@ Task {
         case "trainplan": // trainplan <model> [--budget 20] : the memory plan the Code Gym will use
             let m = try ModelInspector.inspect(URL(fileURLWithPath: args[1]))
             let (c, e) = TrainPlan.fitted(model: m, config: GymConfig().train, budgetGB: Double(flag("--budget") ?? "") ?? 20)
-            print(String(format: "%@: %.1fB params, %.1f GB weights for training; total %.1f GB; fits %@; QLoRA %@; batch %d, seq %d — %@", m.name, Double(m.paramCount) / 1e9, e.weightsGB, e.totalGB, e.fits ? "yes" : "no", e.needsQLoRA ? "yes" : "no", c.batchSize, c.maxSeqLength, e.advice))
+            print("\(m.name): " + String(format: "%.1fB params, %.1f GB weights for training; total %.1f GB; ", Double(m.paramCount) / 1e9, e.weightsGB, e.totalGB) + "fits \(e.fits ? "yes" : "no"); QLoRA \(e.needsQLoRA ? "yes" : "no"); batch \(c.batchSize), seq \(c.maxSeqLength) — \(e.advice)")
+#if canImport(Metal)
         case "sceneload": // sceneload <scene> <fps> <seconds> [--w --h --detail] : keep the GPU as busy as the app's backdrop would
             guard let r = SceneRenderer(library: Engines.sceneLibrary), let k = SceneKind(rawValue: args[1]), let fps = Double(args[2]), let secs = Double(args[3]) else { die("bad arguments") }
             let end = Date().addingTimeInterval(secs); var n = 0, ms = 0.0
@@ -435,6 +457,7 @@ Task {
                 let left = 1 / fps - Date().timeIntervalSince(t0); if left > 0 { try await Task.sleep(nanoseconds: UInt64(left * 1e9)) }
             }
             print(String(format: "%d frames, %.1f fps, %.2f ms GPU each", n, Double(n) / secs, ms / Double(n)))
+#endif
         case "mcp": // mcp <command> [args…] -- tool json …
             let cut = args.firstIndex(of: "--") ?? args.count
             let c = MCPClient(MCPServerConfig(name: "test", command: args[1], args: Array(args[2..<cut])))

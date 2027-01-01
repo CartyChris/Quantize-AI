@@ -1,5 +1,12 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Darwin)
 import Darwin
+#elseif os(Linux)
+import Glibc
+#endif
 
 // MARK: - Local model server (llama-server for GGUF, mlx_lm.server for MLX)
 
@@ -20,6 +27,8 @@ public final class ModelServer: @unchecked Sendable {
         public var draftPath: String? = nil
         /// Keep mixture-of-experts weights of the first N blocks on the CPU side (GGUF).
         public var cpuMoeLayers = 0
+        /// Leave the GPU out entirely (GGUF). Slower, but works for a model or a Mac the Metal engine can't handle.
+        public var cpuOnly = false
         public init(contextSize: Int = 4096, gpuLayers: Int = 999, threads: Int? = nil) {
             self.contextSize = contextSize; self.gpuLayers = gpuLayers; self.threads = threads
         }
@@ -50,7 +59,15 @@ public final class ModelServer: @unchecked Sendable {
     public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return ollama != nil || (process?.isRunning ?? false) }
 
     private static func freePort() -> Int {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #if os(Windows)
+        return 18080 + Int.random(in: 0..<2000)
+        #else
+        #if os(Linux)
+        let SOCK_STREAM_VALUE = Int32(SOCK_STREAM.rawValue)
+        #else
+        let SOCK_STREAM_VALUE = SOCK_STREAM
+        #endif
+        let fd = socket(AF_INET, SOCK_STREAM_VALUE, 0)
         guard fd >= 0 else { return 18080 + Int.random(in: 0..<2000) }
         defer { close(fd) }
         var addr = sockaddr_in()
@@ -62,6 +79,7 @@ public final class ModelServer: @unchecked Sendable {
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) == 0 && getsockname(fd, $0, &len) == 0 }
         }
         return bound ? Int(UInt16(bigEndian: addr.sin_port)) : 18080 + Int.random(in: 0..<2000)
+        #endif
     }
 
     public func start(onLog: (@Sendable (String) -> Void)? = nil) async throws {
@@ -89,6 +107,7 @@ public final class ModelServer: @unchecked Sendable {
             guard let server = Engines.llama()?.server else { throw QAIError("llama-server is not available.") }
             p.executableURL = server
             var args = ["-m", modelURL.path, "--host", "127.0.0.1", "--port", "\(port)", "-c", "\(options.contextSize)", "-ngl", "\(options.gpuLayers)"]
+            if options.cpuOnly { args += ["-dev", "none"] }
             if let t = options.threads { args += ["-t", "\(t)"] }
             if options.kvCacheType != "f16" { args += ["-ctk", options.kvCacheType, "-ctv", options.kvCacheType, "-fa", "on"] }
             if options.contextShift { args.append("--context-shift") }
@@ -132,7 +151,7 @@ public final class ModelServer: @unchecked Sendable {
             if Task.isCancelled { stop(); throw CancellationError() }
             if !p.isRunning {
                 let t = lock.withLock { tail.suffix(6).joined(separator: "\n") }
-                throw QAIError("The model could not be loaded.\n\(t)")
+                throw QAIError("The model could not be loaded.\n" + Explain.failure(t))
             }
             var req = URLRequest(url: probe, timeoutInterval: 2)
             req.httpMethod = "GET"
@@ -154,7 +173,7 @@ public final class ModelServer: @unchecked Sendable {
         (p.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         if p.isRunning {
             p.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { Platform.forceKill(p) } }
         }
     }
 
@@ -255,14 +274,20 @@ public enum ServerRegistry {
         if pids.isEmpty { try? FileManager.default.removeItem(at: file) }
         else { try? pids.map(String.init).joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8) }
     }
-    public static func killAll() { lock.withLock { pids.forEach { kill($0, SIGTERM) }; pids = []; write() } }
+    public static func killAll() { lock.withLock { pids.forEach { Platform.terminate(pid: $0) }; pids = []; write() } }
 
     /// Stops servers left behind by earlier copies of the app that are no longer running.
     public static func reapOrphans() {
+        #if !os(Windows)
         let dir = Engines.appSupport
         for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("servers-") {
             guard let owner = f.lastPathComponent.firstMatch(#"servers-(\d+)\.pids"#).flatMap(Int32.init), kill(owner, 0) != 0 else { continue }
             for pid in ((try? String(contentsOf: f, encoding: .utf8)) ?? "").split(separator: "\n").compactMap({ Int32($0) }) {
+                #if os(Linux)
+                let path = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(pid)/exe")) ?? ""
+                let stat = (try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8)) ?? ""
+                guard let ppid = stat.components(separatedBy: ") ").last?.split(separator: " ").dropFirst().first, ppid == "1" else { continue }
+                #else
                 var buf = [CChar](repeating: 0, count: 4096)
                 // PIDs are reused: only touch a process that really is one of our servers, now without a parent.
                 guard proc_pidpath(pid, &buf, 4096) > 0 else { continue }
@@ -270,10 +295,12 @@ public enum ServerRegistry {
                 var info = proc_bsdinfo()
                 let size = Int32(MemoryLayout<proc_bsdinfo>.size)
                 guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_ppid == 1 else { continue }
-                if path.hasSuffix("/llama-server") || path.contains("python") { kill(pid, SIGTERM) }
+                #endif
+                if path.hasSuffix("/llama-server") || path.contains("python") { Platform.terminate(pid: pid) }
             }
             try? FileManager.default.removeItem(at: f)
         }
+        #endif
     }
 }
 

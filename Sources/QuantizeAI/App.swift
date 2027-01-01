@@ -95,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// Optional launch arguments, used for automation and screenshots:
-/// --lab <path> --agent <goal> --student <path> --attach <path>  --section <name>  --plan  --start  --chat <path>
+/// --lab <path> --agent <goal> --student <path> --attach <path>  --section <name>  --plan  --start  --resume  --size <WxH>  --chat <path>
+/// Put a switch that takes no value last: macOS reads a word left over after one as a file to open, and then shows no window.
 enum LaunchArguments {
     /// The app draws its own window to a file, so screens can be checked while the display is locked. The live scene is replaced by a still of itself.
     static let capturing = CommandLine.arguments.contains("--capture")
@@ -157,6 +158,10 @@ enum LaunchArguments {
         if args.contains("--plan") {
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); app.quantize.planWithAI() }
         }
+        if let size = value("--size")?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 {
+            Task { try? await Task.sleep(nanoseconds: 600_000_000); NSApp.windows.first { $0.canBecomeMain }?.setContentSize(NSSize(width: size[0], height: size[1])) }
+        }
+        if args.contains("--resume") { Task { try? await Task.sleep(nanoseconds: 1_500_000_000); app.quantize.resumeUnfinished() } }
         if args.contains("--start") {
             Task {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -169,6 +174,12 @@ enum LaunchArguments {
 
 // MARK: - Root
 
+private struct PaneWidthKey: EnvironmentKey { static let defaultValue: CGFloat = .infinity }
+extension EnvironmentValues {
+    /// The width of the area beside the sidebar, for screens that arrange themselves by it.
+    var paneWidth: CGFloat { get { self[PaneWidthKey.self] } set { self[PaneWidthKey.self] = newValue } }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
@@ -178,6 +189,8 @@ struct RootView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
         } detail: {
+            // Without this, a screen wider than the window pushed the whole window's content sideways: the sidebar slid off one edge and the right side was cut off.
+            GeometryReader { space in
             Group {
                 switch app.section {
                 case .quantize: QuantizeView()
@@ -193,6 +206,9 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: space.size.width)
+            .environment(\.paneWidth, space.size.width)
+            }
             .background(BackdropView())
             .overlay(alignment: .top) {
                 if let toast = app.toast {

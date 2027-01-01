@@ -1,0 +1,32 @@
+name: ci
+
+# Compiles the app on a standard (free for public repositories) Mac runner and runs every check that needs no model.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every file matches MANIFEST.sha256
+        run: shasum -a 256 -c MANIFEST.sha256 --quiet
+      - name: Exam references pass and stubs fail
+        run: python3 scripts/validate_exam.py | tee /tmp/exam.txt && grep -q "VALID 36/36" /tmp/exam.txt
+      - name: Python parts compile
+        run: python3 -m py_compile Resources/qai_*.py Resources/nvidia/*.py
+      - name: Build the command-line tool and the app
+        run: |
+          swift build -c release --product qai
+          swift build -c release --product QuantizeAI
+      - name: Self-tests
+        run: |
+          QAI_RESOURCES="$PWD/Resources" .build/release/qai selftest | tee /tmp/selftest.txt
+          ! grep -q "^FAIL" /tmp/selftest.txt

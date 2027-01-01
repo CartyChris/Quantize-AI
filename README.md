@@ -9,10 +9,10 @@ A native macOS app (SwiftUI, Apple silicon, macOS 14+) for shrinking, testing, t
 
 | Area | What you get |
 |---|---|
-| **Quantize** | Attach a GGUF file or an MLX/Safetensors folder. The app walks it down a ladder of sizes (Q8 → Q2, or MLX 8/6/4/3-bit), measures what each step keeps (KL divergence, same-top-token rate, perplexity, capability probes), and recommends the step that fits your Mac. |
+| **Quantize** | Attach a GGUF file or an MLX/Safetensors folder. The app walks it down a ladder of sizes (Q8 → Q2, or MLX 8/6/4/3-bit), measures what each step keeps (KL divergence, same-top-token rate, perplexity, capability probes), and recommends the step that fits your Mac. Every result shows its margin of error, and a stopped or repeated run keeps the steps that are already finished. |
 | **Chat & Compare** | Run any local model, with a local OpenAI-compatible endpoint. Replies have no length cap: they continue until the model finishes, and the context window slides instead of stopping. Optionally the Python in a reply is run in a sandbox and sent back to the model when it crashes. |
 | **Train → Code Gym** | Verified coding practice. A teacher AI writes exercises with hidden tests, the student attempts them, and every attempt is executed. Correct answers, plus teacher answers that also pass the tests, become LoRA fine-tuning data. Optional ORPO/DPO preference training. A held-out exam decides whether each round is kept. |
-| **Train → other methods** | Plain fine-tuning on golden traces, self-improving campaigns, and prompt coaching (works for GGUF too). |
+| **Train → other methods** | Plain fine-tuning on golden traces (one that was stopped or cut off can continue from its last checkpoint), self-improving campaigns, and prompt coaching (works for GGUF too). |
 | **Weight Lab** | 3D view of every tensor, statistics, and direct edits: scale, prune, clip, drop/duplicate/grow blocks, sparse-active (mixture-of-experts) conversion, and merging specialists. |
 | **Weight Lab → Program the Weights** | Weight-space programming: from a plain-English goal, your AI writes behaviour tests, reads a dossier of the model's weights and contrasting activations, and writes direct edits to neurons, heads, rows or single values. No gradient descent and no training data. Each edit is measured, and kept only if the tests improve while control behaviour holds. |
 | **Weight Lab → Ask About These Weights** | Ask any connected AI what a neuron, block or tensor does. It answers from measurements on the model (words a neuron pushes toward, text that excites it, what changes when it's switched off, all against random controls), and the app checks that each citation matches a real measurement. |
@@ -51,8 +51,10 @@ These numbers come from the logs in [`docs/evidence`](docs/evidence) and can be 
 
 ```bash
 scripts/build_engines.sh          # builds llama.cpp tools from source into Resources/bin, fetches uv
-scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.6.1.dmg
+scripts/build_app.sh --dmg        # compiles shaders and the app, signs ad hoc, writes dist/Quantize-AI-1.7.0.dmg
 ```
+
+The Windows and Linux app is in [`desktop/`](desktop) (an Electron window on the same engine, `swift build --product qai-server`); `.github/workflows/desktop.yml` shows the whole build.
 
 The release DMG is ad-hoc signed, not notarized. On first launch, right-click the app and choose Open.
 

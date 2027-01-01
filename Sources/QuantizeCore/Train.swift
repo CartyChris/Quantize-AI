@@ -111,6 +111,14 @@ public struct TrainRun: Codable, Identifiable, Sendable {
     /// Code Gym rounds and settings, for runs of kind "gym".
     public var gym: [GymRound]?
     public var gymConfig: GymConfig?
+    /// The last saved state of a fine-tune that did not finish, and the iteration it was saved at.
+    public var checkpoint: String?
+    public var checkpointIter: Int?
+    /// Set on a run that carried on another one: its id.
+    public var continues: String?
+    /// The process doing the training, so a run cut off by a crash is not shown as running for ever.
+    public var pid: Int32?
+    public var canContinue: Bool { kind == "finetune" && ["stopped", "failed", "interrupted"].contains(status) && checkpointIter != nil && checkpoint.map { FileManager.default.fileExists(atPath: $0) } == true }
 
     public struct PromptRound: Codable, Hashable, Sendable, Identifiable {
         public var id: Int { round }
@@ -122,6 +130,7 @@ public struct TrainRun: Codable, Identifiable, Sendable {
 
     public init(modelName: String, modelPath: String, dataset: String) {
         self.modelName = modelName; self.modelPath = modelPath; self.dataset = dataset
+        pid = ProcessInfo.processInfo.processIdentifier
     }
 
     public var gain: Double? {
@@ -186,7 +195,7 @@ public final class Brain: @unchecked Sendable {
         if let d = try? encoder.encode(info) { try? d.write(to: datasetDir(info.id).appendingPathComponent("dataset.json")) }
     }
 
-    public func deleteDataset(_ id: String) { try? fm.trashItem(at: datasetDir(id), resultingItemURL: nil) }
+    public func deleteDataset(_ id: String) { Platform.trash(datasetDir(id)) }
 
     public func traces(_ dataset: String) -> [Trace] {
         guard let text = try? String(contentsOf: datasetDir(dataset).appendingPathComponent("traces.jsonl"), encoding: .utf8) else { return [] }
@@ -304,7 +313,7 @@ public enum Teacher {
         for (split, wanted) in [("train", trainCount), ("eval", evalCount)] where wanted > 0 {
             var got = 0
             while got < wanted {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 let n = min(12, wanted - got)
                 emit(.progress(Double(tasks.count) / Double(max(1, trainCount + evalCount)) * 0.15, "\(ai.config.kind.title) is writing \(split == "eval" ? "held-out evaluation" : "training") tasks (\(got)/\(wanted))"))
                 let avoid = (existing + tasks.map(\.0.prompt)).suffix(40).map { "- " + String($0.prefix(90)) }.joined(separator: "\n")
@@ -395,7 +404,7 @@ public enum Teacher {
     public static func ingest(files: [URL], ai: AIClient?, brain: Brain, dataset: DatasetInfo, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> Int {
         var added = 0
         for file in files {
-            try Swift.Task.checkCancellation()
+            try _Concurrency.Task.checkCancellation()
             guard let text = try? String(contentsOf: file, encoding: .utf8), !text.isEmpty else { continue }
             let source = "user:\(file.lastPathComponent)"
             if file.pathExtension.lowercased() == "jsonl" || file.pathExtension.lowercased() == "json" {
@@ -423,7 +432,7 @@ public enum Teacher {
                 return String(text[s..<(text.index(s, offsetBy: 3000, limitedBy: text.endIndex) ?? text.endIndex)])
             }
             for (i, chunk) in chunks.enumerated() {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 emit(.progress(Double(i) / Double(chunks.count), "\(ai.config.kind.title) is turning \(file.lastPathComponent) into examples (\(i + 1)/\(chunks.count))"))
                 let prompt = """
                 Turn this material from the user into training examples for a small local model. Goal of the training: \(dataset.goal)
@@ -456,7 +465,7 @@ public enum Teacher {
         var speeds: [Double] = []
         do {
             for (i, t) in tasks.enumerated() {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 emit(.progress(Double(i) / Double(tasks.count) * 0.6, "\(phase): student answering task \(i + 1) of \(tasks.count)"))
                 var msgs: [ChatMessage] = []
                 if let s = systemPrompt, !s.isEmpty { msgs.append(ChatMessage(role: "system", content: s)) }
@@ -480,7 +489,7 @@ public enum Teacher {
         if let ai {
             let byID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
             for start in stride(from: 0, to: items.count, by: 4) {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 let batch = Array(items[start..<min(items.count, start + 4)])
                 emit(.progress(0.6 + 0.4 * Double(start) / Double(items.count), "\(phase): \(ai.config.kind.title) is grading answers \(start + 1)–\(start + batch.count)"))
                 let body = batch.enumerated().map { i, item -> String in
@@ -499,7 +508,7 @@ public enum Teacher {
                 for _ in 0..<3 where graded == nil {
                     do { graded = try JSONExtract.decode(Grades.self, from: try await ai.complete(system: AIPrompts.system, prompt: prompt)) }
                     catch is CancellationError { throw CancellationError() }
-                    catch { why = error.localizedDescription; try await Swift.Task.sleep(nanoseconds: 2_000_000_000) }
+                    catch { why = error.localizedDescription; try await _Concurrency.Task.sleep(nanoseconds: 2_000_000_000) }
                 }
                 // An ungraded answer is not a zero: treating it as one would throw away good training.
                 guard let g = graded, Set(g.grades.map(\.id)).isSuperset(of: 1...batch.count) else { throw QAIError("\(ai.config.kind.title) could not grade the answers. \(why)") }
@@ -546,8 +555,29 @@ public enum Teacher {
 // MARK: - Training runs
 
 public enum Trainer {
+    /// The newest numbered checkpoint of a run. mlx-lm writes one at every save interval.
+    static func lastCheckpoint(_ brain: Brain, _ id: String) -> (file: URL, iter: Int)? {
+        let fm = FileManager.default, root = brain.root.appendingPathComponent("adapters")
+        guard let dir = ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []).first(where: { $0.lastPathComponent.hasSuffix("-" + id) }) else { return nil }
+        return ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).compactMap { f in
+            f.lastPathComponent.firstMatch(#"^(\d{7})_adapters\.safetensors$"#).flatMap(Int.init).map { (f, $0) }
+        }.max { $0.1 < $1.1 }
+    }
+
+    /// Runs whose process is gone were cut off by a crash or a restart. Says so, and finds what can be carried on.
+    public static func markInterrupted(_ brain: Brain) {
+        for var run in brain.runs() where run.status == "running" {
+            if let p = run.pid, p != ProcessInfo.processInfo.processIdentifier, Platform.isRunning(pid: p) { continue }
+            if run.pid == nil, Date().timeIntervalSince(run.startedAt) < 86_400 { continue }   // from an older version: only when it is surely over
+            run.status = "interrupted"; run.finishedAt = run.finishedAt ?? Date()
+            let before = brain.runs().first { $0.id == run.continues }?.checkpointIter ?? 0
+            if run.kind == "finetune", run.adapterPath == nil, let c = lastCheckpoint(brain, run.id) { run.checkpoint = c.file.path; run.checkpointIter = before + c.iter }
+            brain.save(run)
+        }
+    }
+
     /// Full teacher-led fine-tune: baseline eval → LoRA training → post eval → fuse into a new model.
-    public static func fineTune(ai: AIClient?, brain: Brain, model: SourceModel, dataset: DatasetInfo, config: TrainConfig, outputRoot: URL, customPython: String? = nil, resumeAdapter: String? = nil, knownBaseline: EvalSummary? = nil, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> TrainRun {
+    public static func fineTune(ai: AIClient?, brain: Brain, model: SourceModel, dataset: DatasetInfo, config: TrainConfig, outputRoot: URL, customPython: String? = nil, resumeAdapter: String? = nil, knownBaseline: EvalSummary? = nil, continuing: TrainRun? = nil, emit: @escaping @Sendable (TrainEvent) -> Void) async throws -> TrainRun {
         guard model.format != .gguf else {
             throw QAIError("Fine-tuning runs on MLX or Safetensors models. For a GGUF model, use Coach (prompt training), or fine-tune its MLX/Safetensors original and quantize the result.")
         }
@@ -555,8 +585,21 @@ public enum Trainer {
         var run = TrainRun(modelName: model.name, modelPath: model.url.path, dataset: dataset.id)
         run.config = config
         run.teacher = ai?.name ?? ""
+        let done = continuing?.checkpointIter ?? 0   // iterations an earlier, unfinished run already did
+        run.continues = continuing?.id
         brain.save(run)
-        func finish(_ status: String, _ error: String? = nil) { run.status = status; run.error = error ?? run.error; run.finishedAt = Date(); brain.save(run) }
+        let lossBox = Box<[LossPoint]>([]), valBox = Box<[LossPoint]>([])
+        /// The curves so far, with those of the run being carried on in front.
+        let curves: @Sendable () -> ([LossPoint], [LossPoint]) = {
+            ((continuing?.loss.filter { $0.iter <= done } ?? []) + lossBox.value,
+             (continuing?.valLoss.filter { $0.iter <= done } ?? []) + valBox.value.map { LossPoint(iter: $0.iter + done, loss: $0.loss) })
+        }
+        func finish(_ status: String, _ error: String? = nil) {
+            if run.loss.isEmpty { (run.loss, run.valLoss) = curves() }
+            run.status = status; run.error = error ?? run.error; run.finishedAt = Date()
+            if status != "done", run.adapterPath == nil, let c = Trainer.lastCheckpoint(brain, run.id) { run.checkpoint = c.file.path; run.checkpointIter = done + c.iter }
+            brain.save(run)
+        }
         do {
             let fm = FileManager.default
             let dataDir = brain.root.appendingPathComponent("runs/\(run.id)-data", isDirectory: true)
@@ -565,15 +608,16 @@ public enum Trainer {
             let evalTasks = brain.traces(dataset.id).filter { $0.split != "train" }
             let adapter = brain.root.appendingPathComponent("adapters/\(Pipeline.cleanBaseName(model))-\(dataset.id)-\(run.id)", isDirectory: true)
 
-            if let knownBaseline { run.baseline = knownBaseline }
+            if let knownBaseline = knownBaseline ?? continuing?.baseline { run.baseline = knownBaseline }
             else if config.evaluate, !evalTasks.isEmpty {
                 emit(.stage("Measuring the model before training"))
                 run.baseline = try await Teacher.evaluate(ai: ai, model: model.url, format: .mlx, tasks: evalTasks, phase: "Before", emit: emit)
                 brain.save(run)
             }
 
-            emit(.stage("Fine-tuning on \(nTrain) golden traces"))
-            let iters = config.autoIters ? min(2000, max(16, nTrain * 3 / max(1, min(config.batchSize, nTrain)))) : max(10, config.iters)
+            emit(.stage(done > 0 ? "Carrying on from iteration \(done)" : "Fine-tuning on \(nTrain) golden traces"))
+            let planned = config.autoIters ? min(2000, max(16, nTrain * 3 / max(1, min(config.batchSize, nTrain)))) : max(10, config.iters)
+            let iters = done > 0 ? max(2, planned - done) : planned
             let report = max(1, min(10, iters / 40))
             let evalEvery = max(2, iters / 8)
             let batch = max(1, min(config.batchSize, nTrain, nValid))  // mlx-lm needs at least one full batch in each split
@@ -584,27 +628,32 @@ public enum Trainer {
                         "--max-seq-length", "\(config.maxSeqLength)", "--adapter-path", adapter.path, "--mask-prompt",
                         "--steps-per-report", "\(report)", "--steps-per-eval", "\(evalEvery)",
                         "--val-batches", "\(max(1, min(5, nValid / batch)))", "--save-every", "\(evalEvery)", "--grad-checkpoint"]
-                + (resumeAdapter.map { ["--resume-adapter-file", $0 + "/adapters.safetensors"] } ?? [])
+                + ((continuing?.checkpoint ?? resumeAdapter.map { $0 + "/adapters.safetensors" }).map { ["--resume-adapter-file", $0] } ?? [])
             emit(.log("$ python " + args.joined(separator: " ")))
-            let lossBox = Box<[LossPoint]>([]), valBox = Box<[LossPoint]>([]), peak = Box<Double?>(nil)
+            let peak = Box<Double?>(nil), record = run
             let r = try await ProcessRunner.run(rt.python, args: args, env: ToolLocator.environment(extra: ["PYTHONUNBUFFERED": "1"])) { line, _ in
                 if line.hasPrefix("QAI "), let d = line.dropFirst(4).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                    let it = (o["iter"] as? NSNumber)?.intValue, let l = (o["loss"] as? NSNumber)?.doubleValue {
-                    let p = LossPoint(iter: it, loss: l)
+                    let p = LossPoint(iter: it + done, loss: l)
                     if (o["event"] as? String) == "train" {
                         lossBox.value.append(p)
                         if let m = (o["peak"] as? NSNumber)?.doubleValue, m > 0 { peak.value = m }
                         emit(.loss(train: p, val: nil, peakGB: peak.value))
-                        emit(.progress(Double(it) / Double(iters), "Iteration \(it) of \(iters) · loss \(String(format: "%.3f", l))"))
+                        emit(.progress(Double(it + done) / Double(iters + done), "Iteration \(it + done) of \(iters + done) · loss \(String(format: "%.3f", l))"))
                     } else {
-                        valBox.value.append(p)
+                        valBox.value.append(LossPoint(iter: it, loss: l))   // counted from this process's start, as its checkpoint files are
+                        var soFar = record; (soFar.loss, soFar.valLoss) = curves(); soFar.peakMemoryGB = peak.value
+                        brain.save(soFar)   // so a crash keeps the curves as well as the checkpoint
                         emit(.loss(train: nil, val: p, peakGB: peak.value))
                     }
                 } else if line.contains("Error") || line.contains("Trainable parameters") { emit(.log(line)) }
             }
-            run.loss = lossBox.value; run.valLoss = valBox.value; run.peakMemoryGB = peak.value
+            (run.loss, run.valLoss) = curves()
+            run.peakMemoryGB = peak.value
             guard r.exitCode == 0, fm.fileExists(atPath: adapter.appendingPathComponent("adapters.safetensors").path) else {
-                throw QAIError("Training stopped early.\n" + r.combined.split(separator: "\n").suffix(4).joined(separator: "\n"))
+                let why = r.combined.split(separator: "\n").suffix(4).joined(separator: "\n")
+                let saved = Trainer.lastCheckpoint(brain, run.id).map { " It was saved at iteration \($0.iter + done), so you can carry on from there." } ?? ""
+                throw QAIError("Training stopped early." + saved + "\n" + (Explain.reason(r.combined).map { $0 + "\n" } ?? "") + why)
             }
             // Keep the checkpoint with the lowest validation loss, not simply the last one (guards against overfitting).
             if let low = valBox.value.filter({ $0.iter > 1 }).min(by: { $0.loss < $1.loss }),
@@ -613,13 +662,16 @@ public enum Trainer {
                 if fm.fileExists(atPath: ckpt.path) {
                     try? fm.removeItem(at: adapter.appendingPathComponent("adapters.safetensors"))
                     try? fm.copyItem(at: ckpt, to: adapter.appendingPathComponent("adapters.safetensors"))
-                    run.bestIter = best.iter
-                    emit(.ai("Validation loss was lowest at iteration \(best.iter) of \(iters); using that checkpoint to avoid overfitting."))
+                    run.bestIter = best.iter + done
+                    emit(.ai("Validation loss was lowest at iteration \(best.iter + done) of \(iters + done); using that checkpoint to avoid overfitting."))
                 }
             }
             for f in (try? fm.contentsOfDirectory(at: adapter, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.range(of: #"^\d{7}_adapters"#, options: .regularExpression) != nil { try? fm.removeItem(at: f) }
             run.adapterPath = adapter.path
             brain.save(run)
+            if var old = continuing {   // its checkpoint has been used; keep the record, without offering to continue it again
+                old.checkpoint = nil; old.checkpointIter = nil; brain.save(old)
+            }
 
             if config.evaluate, !evalTasks.isEmpty {
                 emit(.stage("Measuring the model after training"))
@@ -637,7 +689,7 @@ public enum Trainer {
             }
             if run.after == nil, evalTasks.isEmpty == false, config.evaluate { /* not graded: no lesson to record */ }
             else if let g = run.gain {
-                brain.remember(String(format: "Fine-tuned %@ on “%@” (%d traces, %d iters): teacher score %.0f → %.0f.", model.name, dataset.name, nTrain, iters, run.baseline?.score ?? 0, run.after?.score ?? 0) + (g < 0 ? " It got worse — try fewer iterations or a lower learning rate." : ""))
+                brain.remember("Fine-tuned \(model.name) on “\(dataset.name)” " + String(format: "(%d traces, %d iters): teacher score %.0f → %.0f.", nTrain, iters, run.baseline?.score ?? 0, run.after?.score ?? 0) + (g < 0 ? " It got worse — try fewer iterations or a lower learning rate." : ""))
             }
             finish("done")
             return run
@@ -657,12 +709,12 @@ public enum Trainer {
         let start = best
         var bestAdapter: String?, bestRun: TrainRun?
         for round in 1...max(1, rounds) {
-            try Swift.Task.checkCancellation()
+            try _Concurrency.Task.checkCancellation()
             // Only skill names and grader notes reach the teacher — never the held-out questions themselves.
             let bySkill = Dictionary(grouping: best.items, by: \.skill).mapValues { i in i.compactMap(\.score).reduce(0, +) / Double(max(1, i.compactMap(\.score).count)) }
             let weak = bySkill.sorted { $0.value < $1.value }.prefix(3)
             let notes = best.items.sorted { ($0.score ?? 0) < ($1.score ?? 0) }.prefix(4).compactMap(\.notes)
-            let focus = weak.map { String(format: "- %@ (scoring %.0f/10)", $0.key, $0.value) }.joined(separator: "\n") + "\nObserved mistakes: " + notes.joined(separator: "; ")
+            let focus = weak.map { "- \($0.key) (scoring \(String(format: "%.0f", $0.value))/10)" }.joined(separator: "\n") + "\nObserved mistakes: " + notes.joined(separator: "; ")
             emit(.ai("Round \(round): focusing on \(weak.map(\.key).joined(separator: ", "))."))
             emit(.stage("Round \(round) of \(rounds) · writing \(tracesPerRound) targeted lessons"))
             let current = brain.datasets().first { $0.id == dataset.id } ?? dataset
@@ -686,7 +738,7 @@ public enum Trainer {
             summary.fusedPath = await fuse(model: model, adapter: a, dataset: dataset.id, python: rt.python, outputRoot: outputRoot, emit: emit)
         }
         brain.save(summary)
-        brain.remember(String(format: "Campaign on %@ with “%@”: %.0f → %.0f over %d rounds.", model.name, dataset.name, start.score, best.score, rounds))
+        brain.remember("Campaign on \(model.name) with “\(dataset.name)”: " + String(format: "%.0f → %.0f over %d rounds.", start.score, best.score, rounds))
         return summary
     }
 
@@ -725,7 +777,7 @@ public enum Trainer {
             run.promptHistory.append(.init(round: 0, prompt: "", score: best.score, why: "No system prompt"))
             brain.save(run)
             for round in 1...max(1, rounds) {
-                try Swift.Task.checkCancellation()
+                try _Concurrency.Task.checkCancellation()
                 emit(.stage("Coaching round \(round) of \(rounds)"))
                 emit(.progress(nil, "\(ai.config.kind.title) is rewriting the system prompt"))
                 let improved = try await Teacher.improvePrompt(ai: ai, goal: dataset.goal, current: current, eval: lastEval)
@@ -737,7 +789,7 @@ public enum Trainer {
                 run.after = best; run.tunedPrompt = bestPrompt.isEmpty ? nil : bestPrompt
                 brain.save(run)
             }
-            if !bestPrompt.isEmpty { brain.remember(String(format: "Coached %@ on “%@”: system prompt raised the teacher score %.0f → %.0f.", model.name, dataset.name, run.baseline?.score ?? 0, best.score)) }
+            if !bestPrompt.isEmpty { brain.remember("Coached \(model.name) on “\(dataset.name)”: " + String(format: "system prompt raised the teacher score %.0f → %.0f.", run.baseline?.score ?? 0, best.score)) }
             finish("done")
             return run
         } catch is CancellationError {

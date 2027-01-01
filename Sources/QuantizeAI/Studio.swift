@@ -1,7 +1,13 @@
+#if QAI_SERVER
+import Foundation
+import Observation
+#else
 import SwiftUI
 import WebKit
+#endif
 import QuantizeCore
 
+#if !QAI_SERVER
 // MARK: - Floating AI activity box
 
 /// Draggable, always on top. Collapsed it is a one-line status; expanded it shows every thought, tool call and result.
@@ -390,6 +396,8 @@ struct WebPreview: NSViewRepresentable {
     final class C { var last = "" }
 }
 
+#endif
+
 // MARK: - Discover
 
 @MainActor @Observable
@@ -467,6 +475,7 @@ final class DiscoverStore {
     func cancelAll() { tasks.values.forEach { $0.cancel() } }
 }
 
+#if !QAI_SERVER
 struct DiscoverView: View {
     @Environment(AppModel.self) private var app
 
@@ -492,9 +501,9 @@ struct DiscoverView: View {
                     .padding(.horizontal, 16).padding(.bottom, 16)
                 }
             }
-            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.pane)
-            detail(d).frame(minWidth: 340, idealWidth: 400, maxWidth: 520, maxHeight: .infinity).background(d.selected == nil ? .clear : Theme.pane)
+            detail(d).frame(minWidth: 310, idealWidth: 400, maxWidth: 520, maxHeight: .infinity).background(d.selected == nil ? .clear : Theme.pane)
         }
         .navigationTitle("Discover")
         .navigationSubtitle("Open models on Hugging Face")
@@ -658,3 +667,4 @@ struct ArchCards: View {
         }
     }
 }
+#endif

@@ -605,7 +605,7 @@ struct CompareView: View {
                 .padding(20)
             }
             .emptyState(c.results.isEmpty, "Same prompt, side by side", symbol: "rectangle.split.2x1", "Choose the original and a few quantized steps to see exactly what each one loses — and how much faster it runs.")
-            .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle("Compare")
         .navigationSubtitle("One prompt, several quantization levels")
