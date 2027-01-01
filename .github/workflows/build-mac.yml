@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 'f84f18a395ef07527375f2a9c11185718ff97041' }
+        with: { ref: 'e1ce550d66bd99cc5a0df9b6ab89216d5b84bc07' }
       - run: git log -1 --format='source %H %s'; xcodebuild -version; sw_vers; shasum -a 256 -c MANIFEST.sha256 --quiet
       - name: Engines from source
         run: |
