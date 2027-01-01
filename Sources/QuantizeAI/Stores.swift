@@ -415,7 +415,14 @@ struct UnfinishedRun: Codable {
     var outputRoot: String
     var finished: [String]
     var startedAt = Date()
+    var choices: Choices?
     var total: Int { ladder.filter(\.enabled).count }
+
+    /// The options that change what a step is made from or how it is measured. With others, finished steps would be made again.
+    struct Choices: Codable {
+        var useImatrix: Bool, calibrationFile: String?, aiCalibration: Bool, measureQuality: Bool, runProbes: Bool, aiJudge: Bool
+        var stopOnCliff: Bool, cliff: Double, evalChunks: Int
+    }
 
     private static let key = "unfinishedRun"
     static func load() -> UnfinishedRun? {
@@ -574,6 +581,11 @@ final class QuantizeStore {
         if u.outputRoot != app.outputRoot.path, FileManager.default.fileExists(atPath: u.outputRoot) { app.outputRoot = URL(fileURLWithPath: u.outputRoot) }
         attach(URL(fileURLWithPath: u.path)) {
             self.budgetGB = u.budgetGB; self.context = u.context; self.targetFormat = u.format; self.goal = u.goal
+            if let c = u.choices {
+                self.useImatrix = c.useImatrix; self.aiCalibration = c.aiCalibration; self.measureQuality = c.measureQuality; self.runProbes = c.runProbes
+                self.aiJudge = c.aiJudge; self.stopOnCliff = c.stopOnCliff; self.cliff = c.cliff; self.evalChunks = c.evalChunks
+                self.calibrationFile = c.calibrationFile.map { URL(fileURLWithPath: $0) }
+            }
             // The pickers rebuild the ladder when these change, so the saved ladder goes in after that.
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -684,7 +696,9 @@ final class QuantizeStore {
         let ai = app.client(.judge)
         for s in ladder where s.enabled { rows[s.label] = RowState() }
         isRunning = true
-        unfinished = UnfinishedRun(path: source.url.path, name: source.name, format: targetFormat, budgetGB: budgetGB, context: context, ladder: ladder, goal: goal, outputRoot: app.outputRoot.path, finished: [])
+        unfinished = UnfinishedRun(path: source.url.path, name: source.name, format: targetFormat, budgetGB: budgetGB, context: context, ladder: ladder, goal: goal, outputRoot: app.outputRoot.path, finished: [],
+            choices: .init(useImatrix: useImatrix, calibrationFile: calibrationFile?.path, aiCalibration: aiCalibration, measureQuality: measureQuality, runProbes: runProbes,
+                           aiJudge: aiJudge, stopOnCliff: stopOnCliff, cliff: cliff, evalChunks: evalChunks))
         startedAt = Date()
         phase = "Getting ready"
         app.log("Starting ladder for \(source.name): \(ladder.filter(\.enabled).map(\.label).joined(separator: " → "))", .command)

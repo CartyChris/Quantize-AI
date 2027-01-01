@@ -143,12 +143,15 @@ Task {
                     for i in 0..<24 { brain.append(Trace(skill: "sums", prompt: "What is \(i) + \(i * 3)?", answer: "\(i) + \(i * 3) = \(i * 4)", split: i % 6 == 5 ? "eval" : "train"), to: info.id) }
                 }
                 Trainer.markInterrupted(brain)
-                let before = has("--continue") ? brain.runs().first { $0.canContinue } : nil
-                if has("--continue"), before == nil { die("There is no unfinished run with a saved checkpoint.") }
+                // Only a run of this very model: its checkpoint does not fit another one.
+                let here = m.url.resolvingSymlinksInPath().path
+                let before = has("--continue") ? brain.runs().first { $0.canContinue && URL(fileURLWithPath: $0.modelPath).resolvingSymlinksInPath().path == here } : nil
+                if has("--continue"), before == nil { die("There is no unfinished run of this model with a saved checkpoint.") }
+                guard let data = brain.datasets().first(where: { before == nil || $0.id == before!.dataset }) else { die("The dataset “\(before?.dataset ?? "")” no longer exists, so this run can't continue.") }
                 if let b = before { print("continuing run \(b.id) (\(b.status)) from iteration \(b.checkpointIter ?? 0) of \(b.config.iters)") }
                 var cfg = TrainConfig(); cfg.iters = Int(flag("--iters") ?? "200")!; cfg.autoIters = false; cfg.numLayers = m.layerCount; cfg.batchSize = 4; cfg.learningRate = 2e-4
                 cfg.evaluate = !has("--no-eval"); cfg.fuse = !has("--no-fuse")
-                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: brain.datasets().first!, config: before?.config ?? cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "/tmp/qai-out"), continuing: before, emit: emit)
+                let run = try await Trainer.fineTune(ai: nil, brain: brain, model: m, dataset: data, config: before?.config ?? cfg, outputRoot: URL(fileURLWithPath: flag("--out") ?? "/tmp/qai-out"), continuing: before, emit: emit)
                 print("no-AI run: loss \(run.loss.first?.loss ?? 0) → \(run.loss.last?.loss ?? 0); working programs \(run.baseline?.working ?? -1)/\(run.baseline?.executed ?? -1) → \(run.after?.working ?? -1)/\(run.after?.executed ?? -1); best iter \(run.bestIter ?? -1); fused \(run.fusedPath ?? "-")")
                 print("iterations recorded: \(run.loss.first?.iter ?? 0) to \(run.loss.last?.iter ?? 0)")
                 break
