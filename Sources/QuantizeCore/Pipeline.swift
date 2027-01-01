@@ -131,6 +131,22 @@ public final class Pipeline: @unchecked Sendable {
     private var baseName: String
     private var cache = RunCache()
     private var sourceKey = ""
+    /// Set once the GPU has failed on this model and the processor has not, so later steps don't fail first too.
+    private var cpuOnly = false
+
+    /// Runs a llama.cpp tool on the GPU, and once more on the processor if that fails.
+    private func runEngine(_ tool: URL, _ args: [String], onLine: @escaping @Sendable (String, Bool) -> Void) async throws -> ProcessResult {
+        let cpu = args + ["-dev", "none"]
+        if cpuOnly { return try await ProcessRunner.run(tool, args: cpu, onLine: onLine) }
+        let r = try await ProcessRunner.run(tool, args: args, onLine: onLine)
+        guard r.exitCode != 0 else { return r }
+        try Task.checkCancellation()
+        emit(.log("\(tool.lastPathComponent) failed on the GPU (exit \(r.exitCode)). Trying on the processor, which is slower."))
+        let again = try await ProcessRunner.run(tool, args: cpu, onLine: onLine)
+        guard again.exitCode == 0 else { return r }
+        cpuOnly = true
+        return again
+    }
 
     public init(source: SourceModel, steps: [LadderStep], options: RunOptions, ai: AIClient?, emit: @escaping @Sendable (PipelineEvent) -> Void) {
         self.original = source
@@ -332,10 +348,12 @@ public final class Pipeline: @unchecked Sendable {
                 }
 
                 // AI judge (with one optional protective retry).
+                var judgedBy = metrics.reused == true ? old?.judge : nil
                 if let ai, options.aiJudge, !metrics.isReference, !(metrics.reused == true && old?.judge == ai.name), metrics.top1 != nil || !metrics.probes.isEmpty {
                     emit(.stepProgress(step.label, 0.96, "\(ai.config.kind.title) is reviewing this step"))
                     if let j = await judge(ai: ai, step: step, metrics: metrics, reference: reference, history: history, canRetry: true) {
                         metrics.aiScore = j.score; metrics.aiVerdict = j.verdict; metrics.aiSummary = j.summary
+                        judgedBy = ai.name
                         if j.verdict == "retry", let r = j.retry {
                             var revised = step
                             AIPlanner.apply(r, to: &revised)
@@ -358,7 +376,7 @@ public final class Pipeline: @unchecked Sendable {
                 }
 
                 update(step.label) { $0.step = step; $0.state = .done; $0.metrics = metrics }
-                remember(step, metrics, keys, judge: metrics.aiVerdict != nil ? (metrics.reused == true && old?.judge == ai?.name ? old?.judge : ai?.name) : nil)
+                remember(step, metrics, keys, judge: judgedBy)
                 emit(.stepMetrics(step.label, metrics))
                 emit(.stepState(step.label, .done, note: nil))
                 history.append((step.label, metrics))
@@ -559,7 +577,7 @@ public final class Pipeline: @unchecked Sendable {
         let emit = self.emit
         var total = 24.0
         let totalBox = Box(total)
-        let r = try await ProcessRunner.run(tool, args: args) { line, _ in
+        let r = try await runEngine(tool, args) { line, _ in
             if let n = line.firstMatch(#"computing over (\d+) chunks"#), let v = Double(n) { totalBox.value = v }
             if let c = line.lastMatch(#"\[(\d+)\]"#), let i = Double(c) {
                 emit(.prep(title: "Computing the importance matrix", fraction: min(1, i / max(1, totalBox.value))))
@@ -690,7 +708,7 @@ public final class Pipeline: @unchecked Sendable {
             if let refOut { args += ["-f", calibration.path, "--chunks", "\(options.evalChunks)", "--kl-divergence-base", refOut.path] }
             if let refIn { args += ["--kl-divergence-base", refIn.path, "--kl-divergence"] }
             let chunks = Double(options.evalChunks)
-            let r = try await ProcessRunner.run(tool, args: args) { line, _ in
+            let r = try await runEngine(tool, args) { line, _ in
                 if let title, let c = line.lastMatch(#"\[(\d+)\]"#), let i = Double(c) { emit(.prep(title: title, fraction: min(1, i / chunks))) }
                 if let stepLabel, let c = line.firstMatch(#"^\s*(\d+)\s+[\d.]+\s"#), let i = Double(c) {
                     emit(.stepProgress(stepLabel, 0.72 + 0.12 * min(1, i / chunks), "Measuring fidelity · chunk \(Int(i)) of \(Int(chunks))"))
@@ -730,27 +748,37 @@ public final class Pipeline: @unchecked Sendable {
     }
 
     private func runProbes(model: URL, format: ModelFormat) async throws -> (answers: [ProbeAnswer], tps: Double?) {
-        let server = ModelServer(modelURL: model, format: format, options: .init(contextSize: 4096))
+        do {
+            do { return try await askProbes(model: model, format: format, cpu: cpuOnly) } catch is CancellationError { throw CancellationError() } catch {
+                try Task.checkCancellation()
+                guard format == .gguf, !cpuOnly else { throw error }
+                emit(.log("The probes failed on the GPU. Trying on the processor, which is slower."))
+                let r = try await askProbes(model: model, format: format, cpu: true)
+                cpuOnly = true
+                return r
+            }
+        } catch {
+            if !(error is CancellationError) { emit(.log("The capability probes could not run: \(Explain.failure(error.localizedDescription))")) }
+            throw error
+        }
+    }
+
+    private func askProbes(model: URL, format: ModelFormat, cpu: Bool) async throws -> (answers: [ProbeAnswer], tps: Double?) {
+        var setup = ModelServer.Options(contextSize: 4096)
+        setup.cpuOnly = cpu
+        let server = ModelServer(modelURL: model, format: format, options: setup)
         try await server.start()
         defer { server.stop() }
-        let ask: @Sendable (Probe) async throws -> ProbeAnswer = { p in
+        var answers: [ProbeAnswer] = []
+        var speeds: [Double] = []
+        // One after another on purpose: asked side by side they took as long in all, and the answers of the same model varied more from run to run.
+        for p in options.probes {
+            try Task.checkCancellation()
             let r = try await ChatClient.complete(server: server, messages: [ChatMessage(role: "user", content: p.prompt)], params: ChatParams(temperature: 0, topP: 1, maxTokens: 700, seed: 7))
-            return ProbeAnswer(category: p.category, prompt: p.prompt, answer: r.text, tokensPerSecond: r.tokensPerSecond)
+            answers.append(ProbeAnswer(category: p.category, prompt: p.prompt, answer: r.text, tokensPerSecond: r.tokensPerSecond))
+            if let s = r.tokensPerSecond { speeds.append(s) }
         }
-        guard let first = options.probes.first else { return ([], nil) }
-        // The first answer runs alone, so the speed shown is the speed one chat gets. The rest share the GPU, three at a time.
-        var answers: [Int: ProbeAnswer] = [0: try await ask(first)]
-        let rest = Array(options.probes.enumerated().dropFirst()), width = server.sharesGPU ? 3 : 1
-        try await withThrowingTaskGroup(of: (Int, ProbeAnswer).self) { group in
-            for (n, item) in rest.enumerated() {
-                if n >= width, let (i, a) = try await group.next() { answers[i] = a }
-                try Task.checkCancellation()
-                group.addTask { (item.offset, try await ask(item.element)) }
-            }
-            for try await (i, a) in group { answers[i] = a }
-        }
-        let alone = width > 1 ? answers[0]?.tokensPerSecond.map { [$0] } ?? [] : answers.values.compactMap(\.tokensPerSecond)
-        return (answers.sorted { $0.key < $1.key }.map(\.value), alone.isEmpty ? nil : alone.reduce(0, +) / Double(alone.count))
+        return (answers, speeds.isEmpty ? nil : speeds.reduce(0, +) / Double(speeds.count))
     }
 
     private func judge(ai: AIClient, step: LadderStep, metrics: StepMetrics, reference: StepMetrics?, history: [(String, StepMetrics)], canRetry: Bool) async -> AIJudgement? {

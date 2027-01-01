@@ -177,8 +177,9 @@ struct UnfinishedBanner: View {
             Image(systemName: "arrow.clockwise.circle.fill").font(.system(size: 26)).foregroundStyle(Theme.brand)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Pick up where you left off").font(.system(size: 14, weight: .semibold))
-                Text("\(run.name) · \(run.finished.count) of \(run.total) steps finished · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(run.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Text("\(run.finished.count) of \(run.total) steps finished · \(run.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             Button("Dismiss") { q.unfinished = nil }.buttonStyle(SoftButtonStyle()).help("Forget this run. Finished files stay on disk.")
@@ -196,14 +197,19 @@ struct UnfinishedBanner: View {
 
 struct SessionView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.paneWidth) private var pane
+    @State private var own: CGFloat = .infinity   // smaller than the pane while the options are open
 
     var body: some View {
         let q = app.quantize
+        let width = min(1040, pane, own)
+        let wide = width >= 860   // the two cards need about that much side by side; below it the right one was cut off
         ScrollView {
             VStack(spacing: 16) {
                 if let m = q.source { ModelHeaderCard(model: m) }
-                HStack(alignment: .top, spacing: 16) {
-                    TargetCard().frame(width: 392)
+                let row = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 16))
+                row {
+                    TargetCard().frame(width: wide ? 392 : nil)
                     PlanCard()
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -217,10 +223,11 @@ struct SessionView: View {
             .padding(.horizontal, 24)
             .padding(.top, 18)
             .padding(.bottom, 96)
-            .frame(maxWidth: 1040)
+            .frame(width: width)
             .frame(maxWidth: .infinity)
         }
-        .overlay(alignment: .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(maxWidth: 1040) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { own = $0 }
+        .overlay(alignment: .bottom) { ActionBar().padding(.horizontal, 24).padding(.bottom, 16).frame(width: width) }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: q.report?.recommended)
     }
 }
@@ -523,7 +530,7 @@ struct ActionBar: View {
                             Text("·")
                         }
                         if let s = q.startedAt { TimelineView(.periodic(from: s, by: 1)) { ctx in
-                            Text("Step \(min(q.enabledCount, q.rows.values.filter { $0.state != .pending && $0.state != .running }.count + 1)) of \(q.enabledCount) · \(Fmt.duration(ctx.date.timeIntervalSince(s)))" + (q.remaining(at: ctx.date).map { " · about \(Fmt.roughly($0)) left" } ?? "")).monospacedDigit()
+                            Text(q.clock(since: s, at: ctx.date)).monospacedDigit()
                         } }
                     }
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
@@ -542,7 +549,7 @@ struct ActionBar: View {
                         .buttonStyle(SoftButtonStyle()).help("Make every step again, including the finished ones").disabled(q.enabledCount == 0 || q.isPlanning || !engineReady(q))
                 }
                 Button { q.start() } label: {
-                    Label(!q.failedSteps.isEmpty && q.reuse ? (q.report == nil ? "Continue" : "Retry \(q.failedSteps.count) Failed") : q.hasResults ? "Run Again" : "Quantize \(q.enabledCount) Step\(q.enabledCount == 1 ? "" : "s")", systemImage: "play.fill")
+                    Label(q.startTitle, systemImage: "play.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(q.enabledCount == 0 || q.isPlanning || !engineReady(q))
@@ -564,8 +571,8 @@ struct ActionBar: View {
             if !engineReady(q) {
                 Label("This model needs the MLX runtime", systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fit(.tight))
                 SettingsLink { Text("Install it in Settings → Engines").font(.system(size: 11.5)) }.buttonStyle(.link)
-            } else if let d = q.finishedAt, let s = q.startedAt, q.hasResults {
-                Text("\(q.report == nil ? q.phase : "Finished") \(q.report == nil ? "after" : "in") \(Fmt.duration(d.timeIntervalSince(s)))\(q.keptCount > 0 ? " · \(q.keptCount) kept from the last run" : "")").font(.system(size: 13, weight: .semibold))
+            } else if q.finishedAt != nil, q.startedAt != nil, q.hasResults {
+                Text(q.finishedLine).font(.system(size: 13, weight: .semibold))
                 Text("Saved to \(app.outputRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))").font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             } else {
                 Text("\(q.enabledCount) step\(q.enabledCount == 1 ? "" : "s") · about \(Fmt.bytes(total)) on disk").font(.system(size: 13, weight: .semibold))

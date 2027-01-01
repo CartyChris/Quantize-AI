@@ -3,7 +3,7 @@ on: { push: { branches: ['lab/quantize-engines'] } }
 permissions: { contents: read }
 jobs:
   engines:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -11,4 +11,4 @@ jobs:
       - run: |
           curl -fsSL -o s.gguf https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-f16.gguf
           swift build -c release --product qai 2>&1 | tail -2
-          QAI_RESOURCES=$PWD/Resources .build/release/qai run s.gguf --out w --steps Q8_0,Q4_K_M --budget 16 2>&1 | tail -30
+          QAI_RESOURCES=$PWD/Resources LLAMA_ARG_DEVICE=none .build/release/qai run s.gguf --out w --steps Q8_0,Q4_K_M --budget 16 2>&1 | tail -14

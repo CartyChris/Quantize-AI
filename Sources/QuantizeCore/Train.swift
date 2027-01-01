@@ -588,7 +588,14 @@ public enum Trainer {
         let done = continuing?.checkpointIter ?? 0   // iterations an earlier, unfinished run already did
         run.continues = continuing?.id
         brain.save(run)
+        let lossBox = Box<[LossPoint]>([]), valBox = Box<[LossPoint]>([])
+        /// The curves so far, with those of the run being carried on in front.
+        let curves: @Sendable () -> ([LossPoint], [LossPoint]) = {
+            ((continuing?.loss.filter { $0.iter <= done } ?? []) + lossBox.value,
+             (continuing?.valLoss.filter { $0.iter <= done } ?? []) + valBox.value.map { LossPoint(iter: $0.iter + done, loss: $0.loss) })
+        }
         func finish(_ status: String, _ error: String? = nil) {
+            if run.loss.isEmpty { (run.loss, run.valLoss) = curves() }
             run.status = status; run.error = error ?? run.error; run.finishedAt = Date()
             if status != "done", run.adapterPath == nil, let c = Trainer.lastCheckpoint(brain, run.id) { run.checkpoint = c.file.path; run.checkpointIter = done + c.iter }
             brain.save(run)
@@ -623,7 +630,7 @@ public enum Trainer {
                         "--val-batches", "\(max(1, min(5, nValid / batch)))", "--save-every", "\(evalEvery)", "--grad-checkpoint"]
                 + ((continuing?.checkpoint ?? resumeAdapter.map { $0 + "/adapters.safetensors" }).map { ["--resume-adapter-file", $0] } ?? [])
             emit(.log("$ python " + args.joined(separator: " ")))
-            let lossBox = Box<[LossPoint]>([]), valBox = Box<[LossPoint]>([]), peak = Box<Double?>(nil)
+            let peak = Box<Double?>(nil), record = run
             let r = try await ProcessRunner.run(rt.python, args: args, env: ToolLocator.environment(extra: ["PYTHONUNBUFFERED": "1"])) { line, _ in
                 if line.hasPrefix("QAI "), let d = line.dropFirst(4).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                    let it = (o["iter"] as? NSNumber)?.intValue, let l = (o["loss"] as? NSNumber)?.doubleValue {
@@ -635,12 +642,13 @@ public enum Trainer {
                         emit(.progress(Double(it + done) / Double(iters + done), "Iteration \(it + done) of \(iters + done) · loss \(String(format: "%.3f", l))"))
                     } else {
                         valBox.value.append(LossPoint(iter: it, loss: l))   // counted from this process's start, as its checkpoint files are
+                        var soFar = record; (soFar.loss, soFar.valLoss) = curves(); soFar.peakMemoryGB = peak.value
+                        brain.save(soFar)   // so a crash keeps the curves as well as the checkpoint
                         emit(.loss(train: nil, val: p, peakGB: peak.value))
                     }
                 } else if line.contains("Error") || line.contains("Trainable parameters") { emit(.log(line)) }
             }
-            run.loss = (continuing?.loss.filter { $0.iter <= done } ?? []) + lossBox.value
-            run.valLoss = (continuing?.valLoss.filter { $0.iter <= done } ?? []) + valBox.value.map { LossPoint(iter: $0.iter + done, loss: $0.loss) }
+            (run.loss, run.valLoss) = curves()
             run.peakMemoryGB = peak.value
             guard r.exitCode == 0, fm.fileExists(atPath: adapter.appendingPathComponent("adapters.safetensors").path) else {
                 let why = r.combined.split(separator: "\n").suffix(4).joined(separator: "\n")

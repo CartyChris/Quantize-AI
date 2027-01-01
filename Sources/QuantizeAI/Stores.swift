@@ -520,6 +520,28 @@ final class QuantizeStore {
         } / Double(on.count)
     }
 
+    /// "Step 2 of 5 · 1m 4s · about 3m left"
+    func clock(since start: Date, at now: Date) -> String {
+        let over = rows.values.filter { $0.state != .pending && $0.state != .running }.count
+        var s = "Step \(min(enabledCount, over + 1)) of \(enabledCount) · " + Fmt.duration(now.timeIntervalSince(start))
+        if let r = remaining(at: now) { s += " · about \(Fmt.roughly(r)) left" }
+        return s
+    }
+
+    var finishedLine: String {
+        guard let d = finishedAt, let s = startedAt else { return phase }
+        let time = Fmt.duration(d.timeIntervalSince(s))
+        var line = report == nil ? "\(phase) after \(time)" : "Finished in \(time)"
+        if !failedSteps.isEmpty, report != nil { line += " · \(failedSteps.count) failed" }
+        if keptCount > 0 { line += " · \(keptCount) kept from the last run" }
+        return line
+    }
+
+    var startTitle: String {
+        if !failedSteps.isEmpty, reuse { return report == nil ? "Continue" : "Retry \(failedSteps.count) Failed" }
+        return hasResults ? "Run Again" : "Quantize \(enabledCount) Step\(enabledCount == 1 ? "" : "s")"
+    }
+
     /// Time left, from the pace of the steps this run has finished. Nil until one has.
     func remaining(at now: Date) -> Double? {
         guard let source, paceBytes > 0, paceSeconds > 0 else { return nil }

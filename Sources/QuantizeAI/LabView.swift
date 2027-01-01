@@ -209,7 +209,7 @@ struct LabView: View {
                         .pickerStyle(.segmented).labelsHidden().frame(width: 180).padding(.top, 10).padding(.bottom, 6)
                         if lab.searchMode { WeightSearchPane(model: model) } else { mapPane(model, lab) }
                     }
-                    .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity).background(Theme.pane)
+                    .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity).background(Theme.pane)
                     ScrollView { LabInspector(model: model).padding(16) }
                         .frame(minWidth: 340, idealWidth: 380, maxWidth: 460)
                         .background(Theme.pane)

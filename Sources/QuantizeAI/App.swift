@@ -169,6 +169,12 @@ enum LaunchArguments {
 
 // MARK: - Root
 
+private struct PaneWidthKey: EnvironmentKey { static let defaultValue: CGFloat = .infinity }
+extension EnvironmentValues {
+    /// The width of the area beside the sidebar, for screens that arrange themselves by it.
+    var paneWidth: CGFloat { get { self[PaneWidthKey.self] } set { self[PaneWidthKey.self] = newValue } }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
@@ -178,6 +184,8 @@ struct RootView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
         } detail: {
+            // Without this, a screen wider than the window pushed the whole window's content sideways: the sidebar slid off one edge and the right side was cut off.
+            GeometryReader { space in
             Group {
                 switch app.section {
                 case .quantize: QuantizeView()
@@ -193,6 +201,9 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: space.size.width)
+            .environment(\.paneWidth, space.size.width)
+            }
             .background(BackdropView())
             .overlay(alignment: .top) {
                 if let toast = app.toast {
