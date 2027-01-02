@@ -1,7 +1,7 @@
 927ebf9864e8c1917847bc5105fd5f7d0cf915e8e84321d93fc95488b0f06144  ./.github/workflows/ci.yml
 d34ba7ae30311684992aefba407ccf545fbf43ff8596aa1625dedcbdd08dbe14  ./.github/workflows/desktop.yml
 ab20efb7a7425e071fd2d63bb8bf1d8af78232b22eca0dfeba0249ae14d5be87  ./.gitignore
-43ded565f915fac098fe3b58925156688e1dce941335ca5213204164cfc5a829  ./AUDIT.md
+bfd6dee2e1f3d79c82e97f7c70be03ae8c9c1112937262eab12e7c167fcc7a59  ./AUDIT.md
 f64bb6689eb56b20679b97d9dc5e62ebe8fe73737da9515ed242d02b11445de6  ./CHANGELOG.md
 e660136b9b891ded95023f95de2f8a83a9f8790c9f70cdaddfa4910c5432b129  ./Package.swift
 debcff842cc0291ad75ff56a46ddcb2e8cb91e9365c3ca4f759d353eac70b983  ./README.md
@@ -235,7 +235,7 @@ bbb2a94f692402350d162413ec2e1a15aca6e2859b71fdf1e128a8c4f2fe6f01  ./docs/evidenc
 7eb376d3dedaf0cfdf84355d35b2417457b1383cae000fa9a9edc0427a017241  ./docs/evidence/weight-program-run3-codex.log
 ec2a7601c6c92b704338f650c7948552298a3712d97df535115659c37c16245c  ./docs/evidence/weight-program-run4-claude.log
 c36ab8537e427764cfad81386f05186344de7ed5895c6a621db3ec88f92c9209  ./scripts/build_app.sh
-8c7f9a33273b5418a77caa2639850d915662f5f877070dbd2581f76dddd85352  ./scripts/build_engines.sh
+d92d7b7c2fe25dc6c5a6f7c59f6bcfe9cdc2adfcbac0179c7d2963769fdb858a  ./scripts/build_engines.sh
 7e939c1c7f189b45285475152b8d2c397a68182ba275fd146de5a8cf47967ae9  ./scripts/make_icon.swift
 f386ea71c23dc124eb46728fbe2f89990ff792772a2b8a3dfc0e2b5aca6225a5  ./scripts/manifest.sh
 b201b1ac4bb9c694b8618b46a65353db14d31aa309d08c02141372374f6e79c7  ./scripts/shot.swift

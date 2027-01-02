@@ -7,12 +7,12 @@ This code was written by an AI coding assistant (Claude, by Anthropic) under the
 - **Here:** all Swift sources (`Sources/`), the Python sidecars (`Resources/qai_*.py`), the NVIDIA kit (`Resources/nvidia`), the Metal shaders (`Resources/Scenes.metal`), the coding exam, build scripts, the vendored llama.cpp converter and gguf-py (`Resources/llama`, MIT, with its LICENSE), test logs (`docs/evidence`), and `MANIFEST.sha256` (the SHA-256 of every file in this commit).
 - **Not here:** compiled binaries. `Resources/bin` (llama.cpp tools and uv) is rebuilt by `scripts/build_engines.sh`, and generated files (shader library, scene thumbnails, app icon) are made by `scripts/build_app.sh`. The release DMG contains them, with the hashes below.
 
-| File in the 1.6.1 app (as signed) | SHA-256 | Origin |
+| File in the 1.7.0 app (as signed) | SHA-256 | Origin |
 |---|---|---|
-| llama-quantize | 53397070772e308385ebab7e3cf0bacb86cdfcd1efb93deaa4287354f939beaf | llama.cpp build 11541, commit ce8c04021 (Unsloth's tree), Metal, static |
-| llama-server | 1f0fdb0aad4b71f293a947a33e111a67f4f4c6bbdf34c98a55f3f3a876cadc80 | same |
-| llama-imatrix | 73665f38dbe02c6493150999257af88cbaa16531a084ee58341803513fc6c01c | same |
-| llama-perplexity | 6acd065ba564f4767c59d25760d9380bb1591dc56a214e98418a28f8aa5939cd | same |
+| llama-quantize | ce6b8f3ccdba0f74facfc0bc631e010a8c580e7323a6d42038a9a30d2e897a0e | llama.cpp build 11541, commit ce8c04021 (Unsloth's tree), Metal, static |
+| llama-server | 04138514c42eeaaf8216110738e0a75bfce04322afe0695bc89c584c9298c11a | same |
+| llama-imatrix | 0d825085cdfdbd169b8333183c1e8caf1a8147a8110d57323d594f9c001cdbea | same |
+| llama-perplexity | 8099cdfb5b4522c194efefe77cc23b7d4c13226eecfe694de5daf0836ffcfaa5 | same |
 | uv | d436bd5164aa13cd30ce892cfa7b9ec3e4bb0a6a40fb742f45856cf8ad5df734 | Astral uv 0.11.24, official release |
 
 A rebuild from source will not be byte-identical, because builds embed paths and timestamps. Compare behaviour (`--version`, the tests below) rather than bytes.
@@ -20,8 +20,8 @@ A rebuild from source will not be byte-identical, because builds embed paths and
 ## 2. Verify the release
 
 ```bash
-shasum -a 256 Quantize-AI-1.6.1.dmg                       # compare with the release notes
-hdiutil verify Quantize-AI-1.6.1.dmg
+shasum -a 256 Quantize-AI-1.7.0.dmg                       # compare with the release notes
+hdiutil verify Quantize-AI-1.7.0.dmg
 codesign --verify --deep --strict "/Volumes/Quantize AI/Quantize AI.app"
 shasum -a 256 -c MANIFEST.sha256                           # every source file matches this commit
 ```
@@ -64,7 +64,7 @@ The logs in `docs/evidence` are unedited apart from replacing local folder paths
 ## 5. Known limitations
 
 - Code Gym did not improve a 0.5B student in any of three tested set-ups. Larger students were not tested on this Mac, and the memory planner's figures for 7B–27B models are estimates.
-- The engines in the 1.6.1 download were compiled on an M4 and use instructions older chips lack. On GitHub's M1 Mac, `llama-perplexity` and `llama-server` stopped with an illegal instruction on every quantized GGUF. `build_engines.sh` now builds for every Apple silicon chip, so this goes away with the next release build.
+- The engines in the 1.6.1 download were compiled on an M4 and use instructions older chips lack. On GitHub's M1 Mac, `llama-perplexity` and `llama-server` stopped with an illegal instruction on every quantized GGUF. The 1.7.0 engines are built for every Apple silicon chip and run there.
 - On a 1024-point-wide screen, the right edge of Weight Lab, Compare and Discover still loses about 30 points. Wider windows are fine.
 - Carrying on a fine-tune (1.7.0) reloads the last saved LoRA weights, not the optimizer's state, so the first iterations after it can wobble. It covers plain fine-tuning, not Code Gym, campaigns or coaching.
 - The ± beside a fidelity result counts sampling error only, on neighbouring tokens that are not fully independent. Treat it as a lower bound.
