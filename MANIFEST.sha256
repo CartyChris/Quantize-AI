@@ -235,7 +235,7 @@ bbb2a94f692402350d162413ec2e1a15aca6e2859b71fdf1e128a8c4f2fe6f01  ./docs/evidenc
 7eb376d3dedaf0cfdf84355d35b2417457b1383cae000fa9a9edc0427a017241  ./docs/evidence/weight-program-run3-codex.log
 ec2a7601c6c92b704338f650c7948552298a3712d97df535115659c37c16245c  ./docs/evidence/weight-program-run4-claude.log
 c36ab8537e427764cfad81386f05186344de7ed5895c6a621db3ec88f92c9209  ./scripts/build_app.sh
-278a764cdf16823364fd47dd457ba56ac1469249e535f35f4ad3da935a930964  ./scripts/build_engines.sh
+d92d7b7c2fe25dc6c5a6f7c59f6bcfe9cdc2adfcbac0179c7d2963769fdb858a  ./scripts/build_engines.sh
 7e939c1c7f189b45285475152b8d2c397a68182ba275fd146de5a8cf47967ae9  ./scripts/make_icon.swift
 f386ea71c23dc124eb46728fbe2f89990ff792772a2b8a3dfc0e2b5aca6225a5  ./scripts/manifest.sh
 b201b1ac4bb9c694b8618b46a65353db14d31aa309d08c02141372374f6e79c7  ./scripts/shot.swift

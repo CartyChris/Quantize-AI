@@ -30,10 +30,11 @@ else
   git -C "$SRC" fetch --all --tags --quiet || true
   git -C "$SRC" checkout --quiet "$REF"
 fi
-cmake -S "$SRC" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_CURL=OFF "${EXTRA[@]}" \
+BUILD="$SRC-build"   # one per source: CMake refuses a build folder that belongs to another source
+cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_CURL=OFF "${EXTRA[@]}" \
   -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.4-a+dotprod+fp16   # runs on every Apple silicon Mac; a native build on an M4 uses instructions that M1 to M3 don't have
-cmake --build "$WORK/build" --config Release -j --target llama-quantize llama-server llama-imatrix llama-perplexity
-cp "$WORK"/build/bin/llama-{quantize,server,imatrix,perplexity} Resources/bin/
+cmake --build "$BUILD" --config Release -j --target llama-quantize llama-server llama-imatrix llama-perplexity
+cp "$BUILD"/bin/llama-{quantize,server,imatrix,perplexity} Resources/bin/
 # The converter and gguf-py come from the same tree. The ones in Resources/llama already match the default build.
 if [ -n "$REF" ]; then
   rm -rf Resources/llama && mkdir -p Resources/llama
